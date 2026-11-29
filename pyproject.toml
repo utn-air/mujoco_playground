@@ -36,6 +36,7 @@ rl = [
     "mujoco-taxim[cuda12]",
     "norm2tex",
     "rsl-rl-lib==5.4.2",
+    "torchvision",
     "tensorboard",
     "tensorboardX",
     "tensordict",

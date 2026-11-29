@@ -21,6 +21,7 @@ from collections.abc import Mapping
 import dataclasses
 import difflib
 import json
+import math
 import os
 import shutil
 import sys
@@ -78,6 +79,9 @@ _ENV_OVERRIDES = flags.DEFINE_string(
     "env_overrides",
     None,
     "JSON dict string for environment config overrides.",
+)
+_TACTILE_CONFIG = flags.DEFINE_string(
+    "tactile_config", None, "JSON file selecting a blind or tactile peg policy."
 )
 _USE_BFLOAT16 = flags.DEFINE_bool(
     "use_bfloat16", False, "Use bfloat16 AMP autocast for PPO updates."
@@ -233,6 +237,37 @@ class OnPolicyRunnerTB(rls_rl_runners.OnPolicyRunner):
 def main(argv, device: str | int | None = None):
   del argv
 
+  tactile_config = None
+  if _TACTILE_CONFIG.value:
+    with open(_TACTILE_CONFIG.value, encoding="utf-8") as config_file:
+      tactile_config = json.load(config_file)
+    if not isinstance(tactile_config, dict):
+      raise ValueError("The policy configuration must be a JSON object.")
+    mode = tactile_config.get("mode")
+    allowed = (
+        {"mode"}
+        if mode == "blind"
+        else {"mode", "reconstruction_coef", "weights_path"}
+    )
+    unknown = set(tactile_config) - allowed
+    if unknown or tactile_config.get("mode") not in (
+        "blind",
+        "current",
+        "history",
+        "predictive",
+    ):
+      raise ValueError(f"Invalid tactile configuration: {tactile_config}")
+    expected_env = (
+        "FR3RobotiqPegInHole"
+        if mode == "blind"
+        else "FR3RobotiqPegInHoleTactile"
+    )
+    if _ENV.value != expected_env:
+      raise ValueError(f"Policy mode {mode!r} requires --env={expected_env}.")
+    coefficient = float(tactile_config.get("reconstruction_coef", 1.0))
+    if not math.isfinite(coefficient) or coefficient < 0:
+      raise ValueError("reconstruction_coef must be non-negative.")
+
   xpu.configure_torch_backends()
 
   info = xpu.get_device_info(_DEVICE.value if device is None else device)
@@ -283,6 +318,15 @@ def main(argv, device: str | int | None = None):
       cfg=agent_cfg.vecenv_wrapper_cfg,
   )
 
+  if (
+      tactile_config is not None
+      and tactile_config["mode"] in ("history", "predictive")
+      and not math.isclose(env._control_timestep, 0.02, abs_tol=1e-9)
+  ):
+    raise ValueError(
+        "Tactile history requires the task's 50 Hz observation rate."
+    )
+
   log_dir = _LOG_DIR.value
   remote_dest_dir = None
 
@@ -302,9 +346,30 @@ def main(argv, device: str | int | None = None):
   ):
     agent_cfg.torch_compile_mode = None
 
+  runner_config = dataclasses.asdict(agent_cfg)
+  if tactile_config is not None and tactile_config["mode"] != "blind":
+    module = "mujoco_playground.tasks.manipulation.peg_in_hole.fr3_robotiq.tactile_models:"
+    runner_config["actor"].update(
+        class_name=module + "TactileActor",
+        tactile_mode=tactile_config["mode"],
+        weights_path=tactile_config.get("weights_path"),
+    )
+    runner_config["algorithm"].update(
+        class_name=module + "TactilePPO",
+        reconstruction_coef=tactile_config.get("reconstruction_coef", 1.0),
+    )
+    if agent_cfg.torch_compile_mode is not None:
+      logging.warning("Disabling torch.compile for tactile policies.")
+      runner_config["torch_compile_mode"] = None
+  if tactile_config is not None and rank == 0:
+    with open(
+        os.path.join(log_dir, "tactile_config.json"), "w", encoding="utf-8"
+    ) as config_file:
+      json.dump(tactile_config, config_file, indent=2)
+
   runner = OnPolicyRunnerTB(
       env,
-      dataclasses.asdict(agent_cfg),
+      runner_config,
       device=device_str,
       log_dir=log_dir,
       use_bfloat16=_USE_BFLOAT16.value,

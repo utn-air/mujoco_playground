@@ -166,6 +166,10 @@ class PegInHolePPO(PPO):
         (0.25, 3.0, 2.0), dtype=torch.float32, device=self.device
     )
 
+  def additional_loss(self, batch) -> tuple[torch.Tensor, dict[str, float]]:
+    del batch
+    return torch.zeros((), device=self.device), {}
+
   def update(self) -> dict[str, float]:
     if self.rnd is not None or self.symmetry is not None:
       raise NotImplementedError(
@@ -175,6 +179,7 @@ class PegInHolePPO(PPO):
     mean_surrogate_loss = 0.0
     mean_entropy = 0.0
     mean_contact_loss = 0.0
+    additional_metrics = {}
     generator = self.storage.mini_batch_generator(
         self.num_mini_batches, self.num_learning_epochs
     )
@@ -246,8 +251,12 @@ class PegInHolePPO(PPO):
           labels.reshape(-1),
           weight=self.contact_class_weights,
       )
+      extra_loss, extra_metrics = self.additional_loss(batch)
+      for key, value in extra_metrics.items():
+        additional_metrics[key] = additional_metrics.get(key, 0.0) + value
       loss = (
-          surrogate_loss
+          extra_loss
+          + surrogate_loss
           + self.value_loss_coef * value_loss
           - self.entropy_coef * entropy.mean()
           + self.contact_loss_coef * contact_loss
@@ -273,4 +282,5 @@ class PegInHolePPO(PPO):
         "surrogate": mean_surrogate_loss / updates,
         "entropy": mean_entropy / updates,
         "contact": mean_contact_loss / updates,
+        **{key: value / updates for key, value in additional_metrics.items()},
     }

@@ -43,9 +43,6 @@ From: ubuntu:24.04
     libglfw3 \
     libglib2.0-0t64 \
     libgomp1 \
-    libibverbs1 \
-    ibverbs-providers \
-    librdmacm1 \
     libosmesa6 \
     libx11-6 \
     libxcursor1 \
@@ -78,6 +75,12 @@ From: ubuntu:24.04
   uv pip install --no-cache --python /opt/venv/bin/python \
     --find-links https://github.com/NVIDIA/warp/releases/expanded_assets/v1.18.0 \
     'warp-lang==1.18.0+cu12'
+
+  # The locked cu12 group uses PyPI torchvision; install its matching CUDA
+  # 12.9 wheel without changing Torch or the other locked dependencies.
+  uv pip install --no-cache --no-deps --python /opt/venv/bin/python \
+    --index-url https://download.pytorch.org/whl/cu129 \
+    'torchvision==0.28.0+cu129'
 
   # Pre-stage model weights and robot assets for offline GPU workers.
   TORCH_HOME=/opt/torch-cache /opt/venv/bin/python -c \

@@ -7,6 +7,10 @@ From: ubuntu:24.04
 
 %files
   pyproject.toml /opt/mujoco_playground/pyproject.toml
+  uv.lock /opt/mujoco_playground/uv.lock
+  configs /opt/mujoco_playground/configs
+  ../mujoco-taxim /opt/mujoco-taxim
+  ../norm2tex /opt/norm2tex
   README.md /opt/mujoco_playground/README.md
   LICENSE /opt/mujoco_playground/LICENSE
   mujoco_playground /opt/mujoco_playground/mujoco_playground
@@ -19,7 +23,10 @@ From: ubuntu:24.04
   export PATH="/opt/venv/bin:$PATH"
   export UV_PROJECT_ENVIRONMENT="/opt/venv"
   export PYTHONNOUSERSITE=1
-  export MUJOCO_GL=osmesa
+  export MUJOCO_GL=egl
+  export PYOPENGL_PLATFORM=egl
+  export TORCH_HOME=/opt/torch-cache
+  export PYTHONUNBUFFERED=1
 
 %post
   set -eu
@@ -34,6 +41,11 @@ From: ubuntu:24.04
     libegl1 \
     libgl1 \
     libglfw3 \
+    libglib2.0-0t64 \
+    libgomp1 \
+    libibverbs1 \
+    ibverbs-providers \
+    librdmacm1 \
     libosmesa6 \
     libx11-6 \
     libxcursor1 \
@@ -60,12 +72,20 @@ From: ubuntu:24.04
 
   cd /opt/mujoco_playground
   uv venv --python /usr/bin/python3.12 /opt/venv
-  UV_PROJECT_ENVIRONMENT=/opt/venv uv sync --no-cache \
+  UV_PROJECT_ENVIRONMENT=/opt/venv uv sync --locked --no-cache \
     --extra rl \
     --group cu12
   uv pip install --no-cache --python /opt/venv/bin/python \
     --find-links https://github.com/NVIDIA/warp/releases/expanded_assets/v1.18.0 \
     'warp-lang==1.18.0+cu12'
+
+  # Pre-stage model weights and robot assets for offline GPU workers.
+  TORCH_HOME=/opt/torch-cache /opt/venv/bin/python -c \
+    'from torchvision.models import ResNet18_Weights; ResNet18_Weights.IMAGENET1K_V1.get_state_dict(progress=True, check_hash=True)'
+  git clone --depth 1 --filter=blob:none --sparse \
+    https://github.com/google-deepmind/mujoco_menagerie.git /opt/mujoco_menagerie
+  git -C /opt/mujoco_menagerie sparse-checkout set franka_fr3 robotiq_2f85
+  chmod -R a+rX /opt/torch-cache /opt/mujoco_menagerie
 
   DEBIAN_FRONTEND=noninteractive apt-get purge -y \
     build-essential \

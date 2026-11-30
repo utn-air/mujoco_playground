@@ -1,5 +1,5 @@
 Bootstrap: docker
-From: ubuntu:24.04
+From: nvidia/cuda:12.9.1-devel-ubuntu24.04
 
 %arguments
     # Override with --build-arg http_proxy=... if building elsewhere.
@@ -7,6 +7,8 @@ From: ubuntu:24.04
 
 %files
     mujoco_playground /opt/mujoco_playground
+    mujoco-taxim /opt/mujoco-taxim
+    norm2tex /opt/norm2tex
 
 %environment
     export APPTAINER_CACHEDIR=/tmp
@@ -15,9 +17,13 @@ From: ubuntu:24.04
     export PATH=/opt/mujoco_playground/.venv/bin:/opt/uv-env/bin:$PATH
     export http_proxy=http://proxy.rrze.uni-erlangen.de:80
     export https_proxy=http://proxy.rrze.uni-erlangen.de:80
-    export MUJOCO_GL=${MUJOCO_GL:-osmesa}
+    export MUJOCO_GL=egl
+    export PYOPENGL_PLATFORM=egl
+    export CUDA_PATH=/usr/local/cuda
+    export TORCH_HOME=/opt/torch-cache
 
 %post
+    set -eu
     export http_proxy="{{ http_proxy }}"
     export https_proxy="{{ http_proxy }}"
 
@@ -32,6 +38,10 @@ From: ubuntu:24.04
         libgl1 \
         libglfw3 \
         libgomp1 \
+        libglib2.0-0t64 \
+        libibverbs1 \
+        ibverbs-providers \
+        librdmacm1 \
         libosmesa6 \
         make \
         ninja-build \
@@ -54,9 +64,22 @@ From: ubuntu:24.04
     export UV_PYTHON_INSTALL_DIR=/opt/uv-python
     PATH=/opt/uv-env/bin:$PATH uv python install 3.13
     cd /opt/mujoco_playground
+    # Never reuse a host virtual environment copied with the source tree.
+    rm -rf /opt/mujoco_playground/.venv
     CMAKE_CXX_STANDARD=17 PATH=/opt/uv-env/bin:$PATH \
-        uv sync --python 3.13 --extra rl --group dev
+        uv sync --locked --python 3.13 --extra rl --group dev
 
+    # Keep the default locked Torch/Warp runtime; CUDA 12 above supplies the
+    # toolkit needed by Taxim's cupy-cuda12x extra. Do not re-resolve at runtime.
+    export MUJOCO_GL=egl PYOPENGL_PLATFORM=egl TORCH_HOME=/opt/torch-cache
+    PATH=/opt/uv-env/bin:$PATH uv run --no-sync --extra rl python -c \
+        'from torchvision.models import ResNet18_Weights; ResNet18_Weights.IMAGENET1K_V1.get_state_dict(progress=True, check_hash=True)'
+
+    # Shared offline assets: avoid every rank trying to clone on first startup.
+    git clone --depth 1 --filter=blob:none --sparse \
+        https://github.com/google-deepmind/mujoco_menagerie.git /opt/mujoco_menagerie
+    git -C /opt/mujoco_menagerie sparse-checkout set franka_fr3 robotiq_2f85
+    chmod -R a+rX /opt/torch-cache /opt/mujoco_menagerie
     rm -rf /root/.cache
 
 %runscript

@@ -91,7 +91,7 @@ def test_cache_and_targets_respect_world_resets():
   ppo = object.__new__(tactile_models.TactilePPO)
   ppo.device = "cpu"
   ppo._history = None
-  ppo._raw_actor = mock.Mock(tactile_mode="predictive")
+  ppo._raw_actor = mock.Mock(tactile_mode="predictive", token_dim=1024)
   ppo._raw_actor._last_token = torch.stack(
       (torch.ones(1024), torch.full((1024,), 2.0))
   )
@@ -118,3 +118,39 @@ def test_cache_and_targets_respect_world_resets():
   ].flatten().tolist() == [1.0, 0.0]
   assert ppo._history[0, -1].sum() == 1024
   assert not ppo._history[1].any()
+
+
+@pytest.mark.parametrize("mode", ["current", "history", "predictive"])
+def test_native_policy_encodes_both_sensors_and_trains(mode):
+  torch.set_num_threads(2)
+  n = 2
+  obs = TensorDict(
+      {
+          "policy": torch.randn(n, 33 * 31),
+          "native_tactile_left": torch.rand(n, 352),
+          "native_tactile_right": torch.rand(n, 352),
+          "native_tactile_left_sliding": torch.rand(n, 2, 352),
+          "native_tactile_right_sliding": torch.rand(n, 2, 352),
+          "tactile_history": torch.randn(n, 30, 128),
+      },
+      batch_size=[n],
+  )
+  actor = tactile_models.TactileActor(
+      obs,
+      {"actor": ["policy"]},
+      "actor",
+      7,
+      tactile_mode=mode,
+      tactile_source="native_tactile",
+      distribution_cfg={"class_name": "GaussianDistribution", "init_std": 0.5},
+  )
+  assert actor.token_dim == 128
+  token = actor.encode_tactile(obs)
+  assert token.shape == (n, 128)
+  output = actor(obs)
+  loss = output.square().mean()
+  if mode == "predictive":
+    assert actor.predict_next(obs, torch.randn(n, 7)).shape == (n, 128)
+    loss = loss + actor.predict_next(obs, torch.randn(n, 7)).square().mean()
+  loss.backward()
+  assert actor.encoder[0].weight.grad.abs().sum() > 0

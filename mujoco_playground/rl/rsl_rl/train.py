@@ -92,6 +92,15 @@ _TORCH_COMPILE_MODE = flags.DEFINE_string(
     "Override torch_compile_mode ('default', 'reduce-overhead', etc.).",
 )
 
+_COLLECTION_PROFILE_STEPS = flags.DEFINE_integer(
+    "collection_profile_steps",
+    0,
+    "Opt-in synchronized rollout timing steps per rank.",
+)
+_COLLECTION_PROFILE_WARMUP_STEPS = flags.DEFINE_integer(
+    "collection_profile_warmup_steps", 8, "Rollout steps before timing begins."
+)
+
 
 def _check_key(obj: object, name: str, full_key: str) -> None:
   """Validates that `name` is a known dataclass field or dict key on `obj`."""
@@ -244,10 +253,11 @@ def main(argv, device: str | int | None = None):
     if not isinstance(tactile_config, dict):
       raise ValueError("The policy configuration must be a JSON object.")
     mode = tactile_config.get("mode")
+    sensor = tactile_config.get("sensor", "taxim")
     allowed = (
         {"mode"}
         if mode == "blind"
-        else {"mode", "reconstruction_coef", "weights_path"}
+        else {"mode", "sensor", "reconstruction_coef", "weights_path"}
     )
     unknown = set(tactile_config) - allowed
     if unknown or tactile_config.get("mode") not in (
@@ -257,10 +267,18 @@ def main(argv, device: str | int | None = None):
         "predictive",
     ):
       raise ValueError(f"Invalid tactile configuration: {tactile_config}")
+    if sensor not in ("taxim", "native_tactile"):
+      raise ValueError(f"Unknown tactile sensor: {sensor!r}")
+    if sensor == "native_tactile" and "weights_path" in tactile_config:
+      raise ValueError("weights_path is only supported for Taxim")
     expected_env = (
         "FR3RobotiqPegInHole"
         if mode == "blind"
-        else "FR3RobotiqPegInHoleTactile"
+        else (
+            "FR3RobotiqPegInHoleNativeTactile"
+            if sensor == "native_tactile"
+            else "FR3RobotiqPegInHoleTactile"
+        )
     )
     if _ENV.value != expected_env:
       raise ValueError(f"Policy mode {mode!r} requires --env={expected_env}.")
@@ -353,6 +371,7 @@ def main(argv, device: str | int | None = None):
         class_name=module + "TactileActor",
         tactile_mode=tactile_config["mode"],
         weights_path=tactile_config.get("weights_path"),
+        tactile_source=tactile_config.get("sensor", "taxim"),
     )
     runner_config["algorithm"].update(
         class_name=module + "TactilePPO",
@@ -375,6 +394,16 @@ def main(argv, device: str | int | None = None):
       use_bfloat16=_USE_BFLOAT16.value,
       remote_log_dir=_REMOTE_LOG_DIR.value if rank == 0 else None,
   )
+
+  if _COLLECTION_PROFILE_STEPS.value:
+    from mujoco_playground.rl.rsl_rl import collection_profile  # pylint: disable=g-import-not-at-top
+
+    collection_profile.install(
+        runner,
+        device_str,
+        _COLLECTION_PROFILE_WARMUP_STEPS.value,
+        _COLLECTION_PROFILE_STEPS.value,
+    )
 
   if rank == 0:
     hparams_to_log = {

@@ -1,8 +1,75 @@
 # Tactile policies
 
+## Native tactile array inspection
+
+`FR3RobotiqPegInHoleNativeTactile` uses the inspection gripper in the sibling
+`mujoco-taxim` checkout. It exposes four float32 observation groups, in mesh
+vertex order, for the 16-by-22 taxel grid:
+
+- `native_tactile_left` and `native_tactile_right`: shape `(nworld, 352)`.
+  Depth in metres is divided by `tactile_reference_depth_m`, which defaults to
+  `0.001` (1 mm). Thus 1 mm maps to 1.0. Values are not
+  clipped, so depths exceeding the reference yield values above 1.
+- `native_tactile_left_sliding` and `native_tactile_right_sliding`: shape
+  `(nworld, 2, 352)`. MuJoCo's two non-negative tangential speed magnitudes
+  are divided by `tactile_reference_speed_mps`, default `0.01` m/s (1 cm/s).
+  Values are not clipped.
+
+These are depth and sliding speeds, not forces or Taxim images. The underlying
+MuJoCo sensor has 1,056 values per finger in three contiguous taxel blocks.
+The environment exposes all three blocks without rearranging vertices.
+
+The 0.01 m/s speed reference is provisional: three 250-step single-world
+trials with untrained joint-target perturbations reached up to 0.059 m/s;
+the largest trial's 99th percentile was 0.0057 m/s. This is not a bound for
+trained or more aggressive motions; readings above 1 are retained. The full probe and results are in the
+workspace's `experiments/taxim/native_slip_probe.py` and
+`experiments/taxim/NATIVE_SLIP_RESULTS.md`.
+
+Inspect a reset and two zero-action steps from the Playground repository:
+
+```bash
+uv run --locked --extra rl --group dev python -m \
+  mujoco_playground.tasks.manipulation.peg_in_hole.fr3_robotiq.inspect_native_tactile \
+  --nworld=2 --steps=2 --show_values
+```
+
+For different scales, add `--reference_depth_m=0.002 --reference_speed_mps=0.05`
+to the inspector. In a training command, use
+`--env_overrides='{"tactile_reference_depth_m":0.002,"tactile_reference_speed_mps":0.05}'`.
+
+Run with the same Docker environment as below if needed. Zero values indicate
+no detected penetration at those taxels. These groups are available from the RL
+environment. A training run without `--tactile_config` still trains the
+state-only policy. The
+sensor is refreshed at the returned post-step pose. Its full forward pass and
+mesh distance-field initialization have not been benchmarked at scale. This
+environment uses the inspection asset's geometry and contact settings; it does
+not load Taxim.
+
+Select `configs/tactile/native_tactile/current.json`, `history.json`, or
+`predictive.json` for the native sensor actor. A shared 3-layer CNN encodes
+each sensor's normalized depth and two speed channels on the 16-by-22 grid
+into 64 features. The resulting 128-value token is handled by the same
+current/history/predictive pipeline as Taxim. The history is 30 tokens, and
+predictive mode adds a detached next-token reconstruction objective.
+
+Example (run from the Playground repository):
+
+```bash
+uv run --locked --extra rl --group dev python -m mujoco_playground.rl.rsl_rl.train \
+  --env=FR3RobotiqPegInHoleNativeTactile \
+  --tactile_config=configs/tactile/native_tactile/current.json \
+  --overrides='{"nworld":2,"num_steps_per_env":4,"max_iterations":2,"algorithm.num_mini_batches":1,"algorithm.num_learning_epochs":1}' \
+  --logdir=/tmp/native-tactile-training
+```
+
+## Image policies
+
 Select one JSON file with `--tactile_config`. Use `blind.json` with the
 `FR3RobotiqPegInHole` environment for the default proprioception-only policy.
-The other files require `FR3RobotiqPegInHoleTactile`. The current policy uses the two
+The files in `taxim/` require `FR3RobotiqPegInHoleTactile`. The original
+top-level Taxim JSON paths remain usable. The current policy uses the two
 64×64 DIGIT observations and a shared ImageNet-1K ResNet-18; the encoder is
 fine-tuned. It uses ImageNet normalization and fixed BatchNorm running
 statistics so rollout and PPO replay use the same mapping. Both finger features
@@ -56,7 +123,7 @@ Tactile example using a conservative smoke-test size:
 docker compose -f compose.taxim.yaml run --rm -T -e MUJOCO_GL=osmesa playground \
   uv run --locked --extra rl --group dev python -m mujoco_playground.rl.rsl_rl.train \
   --env=FR3RobotiqPegInHoleTactile \
-  --tactile_config=configs/tactile/history.json \
+  --tactile_config=configs/tactile/taxim/history.json \
   --overrides='{"nworld":2,"num_steps_per_env":4,"max_iterations":2,"algorithm.num_mini_batches":2,"algorithm.num_learning_epochs":1}' \
   --env_overrides='{"raster_backend":"warp","taxim_batch_size":2,"taxim_render_resolution":[120,160]}' \
   --logdir=/tmp/tactile-training

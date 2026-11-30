@@ -1,0 +1,5 @@
+{
+  "sensor": "native_tactile",
+  "mode": "predictive",
+  "reconstruction_coef": 1.0
+}

@@ -50,10 +50,15 @@ From: ubuntu:24.04
     libxi6 \
     libxrandr2 \
     ninja-build \
+    nodejs \
+    npm \
     pkg-config \
     python3.12 \
     python3.12-dev \
     python3.12-venv
+
+  # Install Codex globally so it remains on PATH in every container shell.
+  npm install -g @openai/codex@latest
 
   curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
 

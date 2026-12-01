@@ -102,6 +102,19 @@ on first use. Set `"weights_path"` to a locally accessible copy of that checkpoi
 in the JSON to work offline. The Docker compose setup persists the download cache.
 Resolved JSON is copied to `tactile_config.json` in the run log directory.
 
+On CUDA, Taxim uses `torch.compile` for the ResNet and BF16 autocast for its
+forward pass during both rollout and PPO replay when the GPU supports BF16.
+Features are returned to float32, and encoder parameters and optimizer state
+remain float32. On CPU the defaults are eager FP32. Set `"compile_encoder":
+false` or `"encoder_bfloat16": false` in the Taxim JSON to disable either
+optimization. `"encoder_channels_last": true` is another opt-in setting.
+The first rollout and PPO update compile separate graphs; different batch
+shapes may trigger further compilation. Floating-point results may differ,
+so validate training on the target GPU. The separate `--use_bfloat16` option
+autocasts the entire PPO update only; it changes replay precision outside the
+encoder and does not provide the same rollout/replay precision matching.
+See [WANDB_SYNC.md](../../WANDB_SYNC.md) for W&B logging and offline syncing.
+
 To start the default no-tactile training from the workspace root:
 
 ```bash
@@ -109,7 +122,7 @@ docker compose -f compose.taxim.yaml run --rm -T -e MUJOCO_GL=osmesa playground 
   uv run --locked --extra rl --group dev python -m mujoco_playground.rl.rsl_rl.train \
   --env=FR3RobotiqPegInHole \
   --tactile_config=configs/tactile/blind.json \
-  --overrides='{"nworld":2720,"max_iterations":500,"logger":"tensorboard","save_interval":25}' \
+  --overrides='{"nworld":2720,"max_iterations":500,"save_interval":25}' \
   --logdir=/workspace/results/blind-training
 ```
 

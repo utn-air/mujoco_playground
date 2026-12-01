@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+
 from mujoco_playground.tasks.manipulation.peg_in_hole.fr3_robotiq import models
 import torch
 import torch.nn as nn
@@ -23,6 +25,9 @@ class TactileActor(models.PegInHoleActor):
       tactile_mode,
       weights_path=None,
       tactile_source="taxim",
+      compile_encoder=False,
+      encoder_bfloat16=False,
+      encoder_channels_last=False,
       **kwargs,
   ):
     if tactile_mode not in ("current", "history", "predictive"):
@@ -30,6 +35,8 @@ class TactileActor(models.PegInHoleActor):
     super().__init__(*args, **kwargs)
     self.tactile_mode = tactile_mode
     self.tactile_source = tactile_source
+    self.encoder_bfloat16 = encoder_bfloat16
+    self.encoder_channels_last = encoder_channels_last
     if tactile_source == "taxim":
       self.token_dim = _TOKEN_DIM
       self.encoder = resnet18(
@@ -40,6 +47,10 @@ class TactileActor(models.PegInHoleActor):
             torch.load(weights_path, map_location="cpu", weights_only=True)
         )
       self.encoder.fc = nn.Identity()
+      if encoder_channels_last:
+        self.encoder.to(memory_format=torch.channels_last)
+      if compile_encoder:
+        self.encoder.forward = torch.compile(self.encoder.forward)
       self.register_buffer(
           "image_mean", torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
       )
@@ -47,6 +58,10 @@ class TactileActor(models.PegInHoleActor):
           "image_std", torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
       )
     elif tactile_source == "native_tactile":
+      if compile_encoder or encoder_bfloat16 or encoder_channels_last:
+        raise ValueError(
+            "Encoder optimizations are only supported for Taxim ResNet"
+        )
       if weights_path:
         raise ValueError("weights_path is only supported for Taxim ResNet")
       self.token_dim = _NATIVE_TOKEN_DIM
@@ -111,7 +126,18 @@ class TactileActor(models.PegInHoleActor):
           for side in ("left", "right")
       )
       images = torch.cat((left, right), dim=0)
-      features = self.encoder((images - self.image_mean) / self.image_std)
+      images = (images - self.image_mean) / self.image_std
+      if self.encoder_channels_last:
+        images = images.contiguous(memory_format=torch.channels_last)
+      autocast = (
+          torch.autocast(device_type=images.device.type, dtype=torch.bfloat16)
+          if self.encoder_bfloat16
+          else contextlib.nullcontext()
+      )
+      with autocast:
+        features = self.encoder(images)
+      if self.encoder_bfloat16:
+        features = features.float()
     else:
       grids = []
       for side in ("left", "right"):

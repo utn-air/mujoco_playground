@@ -18,6 +18,7 @@ Supports single-GPU and multi-GPU distributed training via torchrun.
 """
 
 from collections.abc import Mapping
+import copy
 import dataclasses
 import difflib
 import json
@@ -83,6 +84,12 @@ _ENV_OVERRIDES = flags.DEFINE_string(
 _TACTILE_CONFIG = flags.DEFINE_string(
     "tactile_config", None, "JSON file selecting a blind or tactile peg policy."
 )
+_WANDB_PROJECT = flags.DEFINE_string(
+    "wandb_project", "mujoco-playground", "Weights & Biases project name."
+)
+_WANDB_OFFLINE = flags.DEFINE_bool(
+    "wandb_offline", False, "Save W&B runs locally for later syncing."
+)
 _USE_BFLOAT16 = flags.DEFINE_bool(
     "use_bfloat16", False, "Use bfloat16 AMP autocast for PPO updates."
 )
@@ -138,6 +145,19 @@ def update_from_dotted_keys(
       setattr(obj, leaf, value)
 
 
+def _tactile_encoder_settings(config: dict, device: str) -> dict[str, bool]:
+  taxim_cuda = config.get("sensor", "taxim") == "taxim" and device.startswith(
+      "cuda"
+  )
+  return {
+      "compile_encoder": config.get("compile_encoder", taxim_cuda),
+      "encoder_bfloat16": config.get(
+          "encoder_bfloat16", taxim_cuda and torch.cuda.is_bf16_supported()
+      ),
+      "encoder_channels_last": config.get("encoder_channels_last", False),
+  }
+
+
 class OnPolicyRunnerTB(rls_rl_runners.OnPolicyRunner):
   """OnPolicyRunner with custom logger and mixed precision update support."""
 
@@ -163,10 +183,21 @@ class OnPolicyRunnerTB(rls_rl_runners.OnPolicyRunner):
 
   def _prepare_logging_writer(self):
     """Prepares the logging writers."""
-    self.logger_type = self.cfg.get("logger", "tensorboard")
+    self.logger_type = self.cfg.get("logger", "wandb")
     self.logger_type = self.logger_type.lower()
+    if self.logger_type == "wandb":
+      if self.logger.log_dir is not None and not self.logger.disable_logs:
+        from mujoco_playground.rl.rsl_rl import wandb_writer  # pylint: disable=g-import-not-at-top
+
+        self.writer = wandb_writer.WandbWriter(
+            self.logger.log_dir, _WANDB_PROJECT.value, _WANDB_OFFLINE.value
+        )
+        self.logger.writer = self.writer
+        self.logger.logger_type = "WandbLogWriter"
+        self.logger.init_logging_writer = lambda: None
+      return
     if self.logger_type != "tensorboard":
-      raise ValueError("Logger type not found. Please choose 'tensorboard'.")
+      raise ValueError("Logger must be 'wandb' or 'tensorboard'.")
     self.logger.logger_type = self.logger_type
     log_dir = (
         self.remote_log_dir if self.remote_log_dir else self.logger.log_dir
@@ -257,7 +288,15 @@ def main(argv, device: str | int | None = None):
     allowed = (
         {"mode"}
         if mode == "blind"
-        else {"mode", "sensor", "reconstruction_coef", "weights_path"}
+        else {
+            "mode",
+            "sensor",
+            "reconstruction_coef",
+            "weights_path",
+            "compile_encoder",
+            "encoder_bfloat16",
+            "encoder_channels_last",
+        }
     )
     unknown = set(tactile_config) - allowed
     if unknown or tactile_config.get("mode") not in (
@@ -271,6 +310,12 @@ def main(argv, device: str | int | None = None):
       raise ValueError(f"Unknown tactile sensor: {sensor!r}")
     if sensor == "native_tactile" and "weights_path" in tactile_config:
       raise ValueError("weights_path is only supported for Taxim")
+    for key in ("compile_encoder", "encoder_bfloat16", "encoder_channels_last"):
+      value = tactile_config.get(key, False)
+      if not isinstance(value, bool):
+        raise ValueError(f"{key} must be a boolean")
+      if value and sensor != "taxim":
+        raise ValueError(f"{key} is only supported for Taxim")
     expected_env = (
         "FR3RobotiqPegInHole"
         if mode == "blind"
@@ -308,7 +353,7 @@ def main(argv, device: str | int | None = None):
   )
 
   entry = env_registry.get(_ENV.value)
-  agent_cfg = entry.runner_cfg
+  agent_cfg = copy.deepcopy(entry.runner_cfg)
   if rank == 0:
     logging.info(
         "Agent config:\n%s",
@@ -372,6 +417,7 @@ def main(argv, device: str | int | None = None):
         tactile_mode=tactile_config["mode"],
         weights_path=tactile_config.get("weights_path"),
         tactile_source=tactile_config.get("sensor", "taxim"),
+        **_tactile_encoder_settings(tactile_config, device_str),
     )
     runner_config["algorithm"].update(
         class_name=module + "TactilePPO",
@@ -381,6 +427,14 @@ def main(argv, device: str | int | None = None):
       logging.warning("Disabling torch.compile for tactile policies.")
       runner_config["torch_compile_mode"] = None
   if tactile_config is not None and rank == 0:
+    if tactile_config["mode"] != "blind":
+      tactile_config = dict(tactile_config)
+      for key in (
+          "compile_encoder",
+          "encoder_bfloat16",
+          "encoder_channels_last",
+      ):
+        tactile_config[key] = runner_config["actor"][key]
     with open(
         os.path.join(log_dir, "tactile_config.json"), "w", encoding="utf-8"
     ) as config_file:
@@ -420,7 +474,7 @@ def main(argv, device: str | int | None = None):
           hparams_to_log
       )
       runner.writer.flush()
-    logging.info("Logged hparams to TensorBoard dir %s", log_dir)
+    logging.info("Logged hparams with %s in %s", runner.logger_type, log_dir)
 
   if _RESUME_PATH.value and epath.Path(_RESUME_PATH.value).exists():
     logging.info("Loading from checkpoint: %s", _RESUME_PATH.value)

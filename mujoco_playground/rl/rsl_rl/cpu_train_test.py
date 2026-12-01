@@ -14,8 +14,10 @@
 
 """CPU test for train.py execution."""
 
+import glob
 import os
 import tempfile
+from unittest import mock
 
 from absl import flags
 from absl.testing import absltest
@@ -41,13 +43,36 @@ class CpuTrainTest(absltest.TestCase):
         logdir=os.path.join(tmpdir, "logdir"),
         wp_kernel_cache_dir=os.path.join(tmpdir, "wp_kernel_cache"),
         overrides=(
-            '{"max_iterations": 1, "nworld": 2, "num_steps_per_env": 2,'
-            ' "algorithm.num_learning_epochs": 1,'
+            '{"logger":"tensorboard", "max_iterations": 1, "nworld": 2,'
+            ' "num_steps_per_env": 2, "algorithm.num_learning_epochs": 1,'
             ' "algorithm.num_mini_batches": 1, "actor.hidden_dims": [8],'
             ' "critic.hidden_dims": [8]}'
         ),
     ):
       train.main([])
+
+  def test_offline_wandb_training_saves_run_and_checkpoint(self) -> None:
+    tmpdir = self.enterContext(tempfile.TemporaryDirectory())
+    logdir = os.path.join(tmpdir, "logs")
+    with flagsaver.flagsaver(
+        env="CartpoleBalance",
+        device="cpu",
+        logdir=logdir,
+        wandb_offline=True,
+        wandb_project="offline-test",
+        wp_kernel_cache_dir=os.path.join(tmpdir, "wp_kernel_cache"),
+        overrides=(
+            '{"max_iterations":1, "nworld":2,'
+            ' "num_steps_per_env":2, "algorithm.num_learning_epochs":1,'
+            ' "algorithm.num_mini_batches":1, "actor.hidden_dims":[8],'
+            ' "critic.hidden_dims":[8]}'
+        ),
+    ):
+      train.main([])
+    self.assertTrue(os.path.isfile(os.path.join(logdir, "model_0.pt")))
+    self.assertLen(
+        glob.glob(os.path.join(logdir, "wandb", "offline-run-*", "*.wandb")), 1
+    )
 
   def test_update_from_dotted_keys_rejects_unknown_fields_with_hint(
       self,
@@ -67,6 +92,47 @@ class CpuTrainTest(absltest.TestCase):
         KeyError, r"Unknown config field 'actr'.*Did you mean: 'actor'"
     ):
       train.update_from_dotted_keys(cfg, {"obs_groups.actr": ["policy"]})
+
+  def test_taxim_encoder_defaults_and_overrides(self) -> None:
+    with mock.patch.object(
+        train.torch.cuda, "is_bf16_supported", return_value=True
+    ):
+      self.assertEqual(
+          train._tactile_encoder_settings({}, "cuda:0"),
+          {
+              "compile_encoder": True,
+              "encoder_bfloat16": True,
+              "encoder_channels_last": False,
+          },
+      )
+      self.assertEqual(
+          train._tactile_encoder_settings(
+              {"compile_encoder": False, "encoder_bfloat16": False}, "cuda:0"
+          ),
+          {
+              "compile_encoder": False,
+              "encoder_bfloat16": False,
+              "encoder_channels_last": False,
+          },
+      )
+      for config, device in (
+          ({}, "cpu"),
+          ({"sensor": "native_tactile"}, "cuda:0"),
+      ):
+        self.assertEqual(
+            train._tactile_encoder_settings(config, device),
+            {
+                "compile_encoder": False,
+                "encoder_bfloat16": False,
+                "encoder_channels_last": False,
+            },
+        )
+    with mock.patch.object(
+        train.torch.cuda, "is_bf16_supported", return_value=False
+    ):
+      settings = train._tactile_encoder_settings({}, "cuda:0")
+      self.assertTrue(settings["compile_encoder"])
+      self.assertFalse(settings["encoder_bfloat16"])
 
 
 if __name__ == "__main__":

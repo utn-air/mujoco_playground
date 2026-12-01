@@ -1,5 +1,6 @@
 """Tests for tactile policy replay and predictive loss."""
 
+import copy
 from unittest import mock
 
 from mujoco_playground.tasks.manipulation.peg_in_hole.fr3_robotiq import tactile_models
@@ -47,6 +48,96 @@ def test_actor_gradients_and_consistent_replay(mode):
   output.square().mean().backward()
   assert actor.encoder.conv1.weight.grad is not None
   assert actor.encoder.conv1.weight.grad.abs().sum() > 0
+
+
+def test_compiled_encoder_replays_and_loads_eager_checkpoint():
+  torch.set_num_threads(2)
+  obs = observations()
+  compile_fn = torch.compile
+  with (
+      mock.patch.object(
+          tactile_models,
+          "resnet18",
+          side_effect=lambda **_: resnet18(weights=None),
+      ),
+      mock.patch.object(
+          torch,
+          "compile",
+          side_effect=lambda fn: compile_fn(fn, backend="eager"),
+      ),
+  ):
+    kwargs = dict(
+        tactile_mode="current",
+        distribution_cfg={
+            "class_name": "GaussianDistribution",
+            "init_std": 0.5,
+        },
+    )
+    eager = tactile_models.TactileActor(
+        obs, {"actor": ["policy"]}, "actor", 7, **copy.deepcopy(kwargs)
+    )
+    compiled = tactile_models.TactileActor(
+        obs, {"actor": ["policy"]}, "actor", 7, compile_encoder=True, **kwargs
+    )
+  compiled.load_state_dict(eager.state_dict())
+  eager.train()
+  compiled.train()
+  expected = eager(obs)
+  actual = compiled(obs)
+  torch.testing.assert_close(actual, expected)
+  expected.square().mean().backward()
+  actual.square().mean().backward()
+  torch.testing.assert_close(
+      compiled.encoder.conv1.weight.grad, eager.encoder.conv1.weight.grad
+  )
+  eager.load_state_dict(compiled.state_dict())
+  assert not compiled.encoder.bn1.training
+
+
+@pytest.mark.parametrize(
+    "bf16,channels_last", [(True, False), (False, True), (True, True)]
+)
+def test_encoder_precision_and_layout_match_rollout_replay(bf16, channels_last):
+  torch.set_num_threads(2)
+  obs = observations()
+  with mock.patch.object(
+      tactile_models, "resnet18", side_effect=lambda **_: resnet18(weights=None)
+  ):
+    actor = tactile_models.TactileActor(
+        obs,
+        {"actor": ["policy"]},
+        "actor",
+        7,
+        tactile_mode="current",
+        encoder_bfloat16=bf16,
+        encoder_channels_last=channels_last,
+        distribution_cfg={
+            "class_name": "GaussianDistribution",
+            "init_std": 0.5,
+        },
+    )
+  actor.train()
+  formats = []
+  handle = actor.encoder.register_forward_pre_hook(
+      lambda _model, args: formats.append(
+          args[0].is_contiguous(memory_format=torch.channels_last)
+      )
+  )
+  with torch.inference_mode():
+    action = actor(obs)
+    rollout_log_prob = actor.get_output_log_prob(action)
+  replay_action = actor(obs)
+  replay_log_prob = actor.get_output_log_prob(action.clone())
+  torch.testing.assert_close(replay_action, action, rtol=0.01, atol=0.01)
+  torch.testing.assert_close(
+      replay_log_prob, rollout_log_prob, rtol=0.01, atol=0.01
+  )
+  replay_action.square().mean().backward()
+  assert actor.encoder.conv1.weight.grad is not None
+  assert torch.isfinite(actor.encoder.conv1.weight.grad).all()
+  assert all(formats) == channels_last
+  assert actor.encoder.conv1.weight.dtype == torch.float32
+  handle.remove()
 
 
 def test_prediction_mask_and_target_detached():

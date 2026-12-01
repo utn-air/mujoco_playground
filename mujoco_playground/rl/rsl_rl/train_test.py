@@ -51,7 +51,10 @@ class TrainTest(parameterized.TestCase):
     with flagsaver.flagsaver(
         env=env_id,
         logdir=os.path.join(tmpdir, "logdir"),
-        overrides='{"max_iterations": 1, "nworld": 2, "num_steps_per_env": 8}',
+        overrides=(
+            '{"logger":"tensorboard", "max_iterations": 1, "nworld": 2,'
+            ' "num_steps_per_env": 8}'
+        ),
         wp_kernel_cache_dir=os.path.join(tmpdir, "wp_kernel_cache"),
     ):
       train.main([])

@@ -159,7 +159,7 @@ class RslRlBaseRunnerCfg:
     save_interval: The number of iterations between saves.
     experiment_name: The experiment name.
     run_name: The run name.
-    logger: The logger to use. Only tensorboard is supported.
+    logger: The logger to use (tensorboard or wandb).
     resume: Whether to resume the experiment.
     load_run: The run directory to load.
     load_checkpoint: The checkpoint file to load.
@@ -179,7 +179,7 @@ class RslRlBaseRunnerCfg:
   save_interval: int = 100
   experiment_name: str = "RslRl-Experiment"
   run_name: str = ""
-  logger: Literal["tensorboard"] = "tensorboard"
+  logger: Literal["tensorboard", "wandb"] = "wandb"
   resume: bool = False
   load_run: str = ".*"
   load_checkpoint: str = "model_.*.pt"

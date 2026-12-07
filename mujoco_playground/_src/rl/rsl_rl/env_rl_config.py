@@ -134,7 +134,7 @@ class PegInHolePpoCfg(rsl_config.RslRlPpoAlgorithmCfg):
   """PPO configuration with the actor's auxiliary contact loss."""
 
   class_name: str = (
-      "mujoco_playground.tasks.manipulation.peg_in_hole.fr3_robotiq.models:"
+      "mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole.fr3_robotiq.models:"
       "PegInHolePPO"
   )
   contact_loss_coef: float = 1.0
@@ -157,7 +157,7 @@ class PegInHoleRslRlOnPolicyRunnerCfg(rsl_config.RslRlOnPolicyRunnerCfg):
   actor: rsl_config.RslRlMLPModelCfg = dataclasses.field(
       default_factory=lambda: rsl_config.RslRlMLPModelCfg(
           class_name=(
-              "mujoco_playground.tasks.manipulation.peg_in_hole.fr3_robotiq.models:"
+              "mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole.fr3_robotiq.models:"
               "PegInHoleActor"
           ),
           hidden_dims=(256, 256, 128),

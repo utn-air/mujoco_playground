@@ -1,7 +1,7 @@
 """Tactile observations must use the integrated simulation state."""
 
 import mujoco
-from mujoco_playground.tasks.manipulation.peg_in_hole.fr3_robotiq import task
+from mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole.fr3_robotiq import task
 import mujoco_warp as mjw
 import pytest
 import torch

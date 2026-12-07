@@ -23,7 +23,7 @@ from typing import Any
 from absl import logging
 import mujoco
 from mujoco_playground.robots.fr3_robotiq.sim import constant
-from mujoco_playground.tasks.manipulation.peg_in_hole import world_assets
+from mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole import world_assets
 import numpy as np
 from reaf.simulation.torch import environment
 import torch
@@ -198,7 +198,7 @@ class PegInHoleResetter(environment.EnvironmentReset):
     self._robot_spec_fn = robot_spec_fn
 
   def _world_model(self, path: str) -> mujoco.MjModel:
-    from mujoco_playground.tasks.manipulation.peg_in_hole import task
+    from mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole import task
 
     spec = task.peg_in_hole_env(path).base_scene
     spec.copy_during_attach = True

@@ -2,9 +2,9 @@
 
 import mujoco
 from mujoco_playground._src.rl import env_registry
-from mujoco_playground.tasks.manipulation.peg_in_hole import process_mjcf
-from mujoco_playground.tasks.manipulation.peg_in_hole import reset
-from mujoco_playground.tasks.manipulation.peg_in_hole import world_assets
+from mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole import process_mjcf
+from mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole import reset
+from mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole import world_assets
 import numpy as np
 from reaf.simulation.torch._src.common import multi_asset_device
 from reaf.simulation.torch.viewer._src import sim_backend

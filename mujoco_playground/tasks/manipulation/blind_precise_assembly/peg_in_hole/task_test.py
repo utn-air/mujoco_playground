@@ -25,7 +25,7 @@ from absl import flags
 from mujoco_playground._src.rl import env_registry
 import torch
 
-_DEFAULT_XML = Path(__file__).resolve().parents[4] / "peg_with_sites.xml"
+_DEFAULT_XML = Path(__file__).resolve().parent / "peg_xmls/peg_with_sites.xml"
 _XML_PATH = flags.DEFINE_string(
     "xml_path",
     str(_DEFAULT_XML),

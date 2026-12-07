@@ -2,7 +2,7 @@
 
 from unittest import mock
 
-from mujoco_playground.tasks.manipulation.peg_in_hole.fr3_robotiq import task
+from mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole.fr3_robotiq import task
 import pytest
 
 

@@ -20,7 +20,7 @@ def install(runner, device: str, warmup_steps: int, profile_steps: int):
   """Print one per-rank JSON summary after the selected rollout steps."""
   if profile_steps <= 0 or warmup_steps < 0:
     raise ValueError("profile_steps must be positive and warmup non-negative")
-  from mujoco_playground.tasks.manipulation.peg_in_hole.fr3_robotiq import task
+  from mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole.fr3_robotiq import task
 
   alg = runner.alg
   device = torch.device(device)

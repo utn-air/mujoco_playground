@@ -4,7 +4,7 @@ import xml.etree.ElementTree as ET
 
 import mjfit
 import mujoco
-from mujoco_playground.tasks.manipulation.peg_in_hole import process_mjcf
+from mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole import process_mjcf
 import numpy as np
 import pytest
 from shapely import geometry

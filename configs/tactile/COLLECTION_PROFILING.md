@@ -25,7 +25,7 @@ code changes into its Apptainer image, a small diagnostic command is:
 ```bash
 export GPUS_PER_NODE=2
 srun --ntasks=1 ./train-rsl-rl-egl.sh \
-  --env=FR3RobotiqPegInHoleTactile \
+  --env=FR3RobotiqPegInHole \
   --tactile_config=configs/tactile/predictive.json \
   --overrides='{"nworld":1024,"num_steps_per_env":8,"max_iterations":2,"algorithm.num_mini_batches":4,"algorithm.num_learning_epochs":1,"save_interval":100}' \
   --env_overrides='{"raster_backend":"warp","taxim_batch_size":8,"taxim_render_resolution":[120,160]}' \

@@ -2,7 +2,7 @@
 
 ## Native tactile array inspection
 
-`FR3RobotiqPegInHoleNativeTactile` uses the inspection gripper in the sibling
+The native sensor configuration uses the inspection gripper in the sibling
 `mujoco-taxim` checkout. It exposes four float32 observation groups, in mesh
 vertex order, for the 16-by-22 taxel grid:
 
@@ -58,7 +58,7 @@ Example (run from the Playground repository):
 
 ```bash
 uv run --locked --extra rl --group dev python -m mujoco_playground.rl.rsl_rl.train \
-  --env=FR3RobotiqPegInHoleNativeTactile \
+  --env=FR3RobotiqPegInHole \
   --tactile_config=configs/tactile/native_tactile/current.json \
   --overrides='{"nworld":2,"num_steps_per_env":4,"max_iterations":2,"algorithm.num_mini_batches":1,"algorithm.num_learning_epochs":1}' \
   --logdir=/tmp/native-tactile-training
@@ -66,15 +66,21 @@ uv run --locked --extra rl --group dev python -m mujoco_playground.rl.rsl_rl.tra
 
 ## Image policies
 
-Select one JSON file with `--tactile_config`. Use `blind.json` with the
-`FR3RobotiqPegInHole` environment for the default proprioception-only policy.
-The files in `taxim/` require `FR3RobotiqPegInHoleTactile`. The original
-top-level Taxim JSON paths remain usable. The current policy uses the two
+Select one JSON file with `--tactile_config` and use the
+`FR3RobotiqPegInHole` environment for all three sensor setups. The JSON's
+`sensor` field selects `blind`, `taxim`, or `native`; its `mode` selects the
+policy. Use `blind.json` for the proprioception-only policy, or the files in
+`taxim/` and `native_tactile/` for the respective sensors. The original
+environment names and top-level Taxim JSON paths remain usable. The current policy uses the two
 64×64 DIGIT observations and a shared ImageNet-1K ResNet-18; the encoder is
 fine-tuned. It uses ImageNet normalization and fixed BatchNorm running
 statistics so rollout and PPO replay use the same mapping. Both finger features
 are concatenated with the existing proprioceptive actor inputs. The privileged
 critic and contact auxiliary loss are unchanged.
+
+When a tactile JSON is selected, the unified environment defaults to two
+worlds; set `nworld` in `--overrides` to increase it. Without a tactile JSON,
+the unified environment uses the blind policy.
 
 * `blind.json`: default proprioception-only policy, with no tactile renderer.
 * `current.json`: current pair of images only.
@@ -135,7 +141,7 @@ Tactile example using a conservative smoke-test size:
 ```bash
 docker compose -f compose.taxim.yaml run --rm -T -e MUJOCO_GL=osmesa playground \
   uv run --locked --extra rl --group dev python -m mujoco_playground.rl.rsl_rl.train \
-  --env=FR3RobotiqPegInHoleTactile \
+  --env=FR3RobotiqPegInHole \
   --tactile_config=configs/tactile/taxim/history.json \
   --overrides='{"nworld":2,"num_steps_per_env":4,"max_iterations":2,"algorithm.num_mini_batches":2,"algorithm.num_learning_epochs":1}' \
   --env_overrides='{"raster_backend":"warp","taxim_batch_size":2,"taxim_render_resolution":[120,160]}' \

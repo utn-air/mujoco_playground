@@ -1,3 +1,4 @@
 {
-  "mode": "current"
+  "mode": "current",
+  "sensor": "taxim"
 }

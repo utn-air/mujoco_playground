@@ -1,7 +1,7 @@
 """Tactile observations must use the integrated simulation state."""
 
 import mujoco
-from mujoco_playground.tasks.manipulation.peg_in_hole.fr3_robotiq import tactile_task
+from mujoco_playground.tasks.manipulation.peg_in_hole.fr3_robotiq import task
 import mujoco_warp as mjw
 import pytest
 import torch
@@ -47,7 +47,7 @@ def test_tactile_step_refreshes_poses_and_contacts():
         self.contacts = int(wp.to_torch(wd.nacon)[0])
         return torch.zeros((1, 2, 3, 64, 96), device="cuda")
 
-    device = tactile_task.TaximDevice(raster_backend="warp")
+    device = task.TaximDevice(raster_backend="warp")
     device._warp_sensor = SnapshotSensor()
     device._images = {
         side: torch.zeros((1, 3, 64, 96), device="cuda")

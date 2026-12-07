@@ -1,4 +1,4 @@
 {
-  "sensor": "native_tactile",
+  "sensor": "native",
   "mode": "current"
 }

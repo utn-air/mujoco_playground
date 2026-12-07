@@ -10,7 +10,7 @@ For a compute node without network access, add `--wandb_offline`:
 
 ```bash
 uv run --locked --extra rl --group dev python -m mujoco_playground.rl.rsl_rl.train \
-  --env=FR3RobotiqPegInHoleTactile \
+  --env=FR3RobotiqPegInHole \
   --tactile_config=configs/tactile/taxim/current.json \
   --wandb_project=my-project --wandb_offline \
   --logdir=/shared/results/my-run

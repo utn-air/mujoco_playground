@@ -284,9 +284,13 @@ def main(argv, device: str | int | None = None):
     if not isinstance(tactile_config, dict):
       raise ValueError("The policy configuration must be a JSON object.")
     mode = tactile_config.get("mode")
-    sensor = tactile_config.get("sensor", "taxim")
+    sensor = tactile_config.get(
+        "sensor", "blind" if mode == "blind" else "taxim"
+    )
+    if sensor == "native_tactile":
+      sensor = "native"
     allowed = (
-        {"mode"}
+        {"mode", "sensor"}
         if mode == "blind"
         else {
             "mode",
@@ -306,9 +310,13 @@ def main(argv, device: str | int | None = None):
         "predictive",
     ):
       raise ValueError(f"Invalid tactile configuration: {tactile_config}")
-    if sensor not in ("taxim", "native_tactile"):
+    if sensor not in ("blind", "taxim", "native"):
       raise ValueError(f"Unknown tactile sensor: {sensor!r}")
-    if sensor == "native_tactile" and "weights_path" in tactile_config:
+    if (mode == "blind") != (sensor == "blind"):
+      raise ValueError(
+          "The blind policy requires sensor='blind' and vice versa."
+      )
+    if sensor == "native" and "weights_path" in tactile_config:
       raise ValueError("weights_path is only supported for Taxim")
     for key in ("compile_encoder", "encoder_bfloat16", "encoder_channels_last"):
       value = tactile_config.get(key, False)
@@ -316,17 +324,15 @@ def main(argv, device: str | int | None = None):
         raise ValueError(f"{key} must be a boolean")
       if value and sensor != "taxim":
         raise ValueError(f"{key} is only supported for Taxim")
-    expected_env = (
-        "FR3RobotiqPegInHole"
-        if mode == "blind"
-        else (
-            "FR3RobotiqPegInHoleNativeTactile"
-            if sensor == "native_tactile"
-            else "FR3RobotiqPegInHoleTactile"
-        )
-    )
-    if _ENV.value != expected_env:
-      raise ValueError(f"Policy mode {mode!r} requires --env={expected_env}.")
+    aliases = {
+        "FR3RobotiqPegInHoleTactile": "taxim",
+        "FR3RobotiqPegInHoleNativeTactile": "native",
+    }
+    if (
+        _ENV.value != "FR3RobotiqPegInHole"
+        and aliases.get(_ENV.value) != sensor
+    ):
+      raise ValueError(f"Sensor {sensor!r} requires --env=FR3RobotiqPegInHole.")
     coefficient = float(tactile_config.get("reconstruction_coef", 1.0))
     if not math.isfinite(coefficient) or coefficient < 0:
       raise ValueError("reconstruction_coef must be non-negative.")
@@ -362,6 +368,13 @@ def main(argv, device: str | int | None = None):
 
   overrides = json.loads(_OVERRIDES.value) if _OVERRIDES.value else {}
   update_from_dotted_keys(agent_cfg, overrides)
+  if (
+      tactile_config is not None
+      and sensor != "blind"
+      and _ENV.value == "FR3RobotiqPegInHole"
+      and "nworld" not in overrides
+  ):
+    agent_cfg.nworld = 2
   print(f"Effective nworld: {agent_cfg.nworld}")
 
   agent_cfg.seed = seed
@@ -369,6 +382,10 @@ def main(argv, device: str | int | None = None):
   env_overrides = (
       json.loads(_ENV_OVERRIDES.value) if _ENV_OVERRIDES.value else {}
   )
+  if tactile_config is not None:
+    if "sensor" in env_overrides and env_overrides["sensor"] != sensor:
+      raise ValueError("Sensor in env_overrides conflicts with tactile_config.")
+    env_overrides["sensor"] = sensor
 
   env = entry.env_builder(
       nworld=agent_cfg.nworld,
@@ -416,7 +433,7 @@ def main(argv, device: str | int | None = None):
         class_name=module + "TactileActor",
         tactile_mode=tactile_config["mode"],
         weights_path=tactile_config.get("weights_path"),
-        tactile_source=tactile_config.get("sensor", "taxim"),
+        tactile_source="native_tactile" if sensor == "native" else sensor,
         **_tactile_encoder_settings(tactile_config, device_str),
     )
     runner_config["algorithm"].update(

@@ -1,4 +1,5 @@
 {
   "mode": "predictive",
-  "reconstruction_coef": 1.0
+  "reconstruction_coef": 1.0,
+  "sensor": "taxim"
 }

@@ -1,0 +1,1 @@
+"""Gear meshing asset generation."""

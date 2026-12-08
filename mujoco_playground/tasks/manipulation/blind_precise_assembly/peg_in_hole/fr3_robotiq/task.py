@@ -194,6 +194,8 @@ def _robot_spec_with_contact_scales(
     scales: dict[str, float],
     gravity_compensation: bool = True,
     robot_spec_fn=scene.fr3_robotiq,
+    arm_kp: float = _ARM_KP,
+    arm_kd: float = _ARM_KD,
 ) -> mujoco.MjSpec:
   """Builds the FR3 spec with joint impedance and sampled contact parameters."""
   spec = robot_spec_fn()
@@ -207,9 +209,9 @@ def _robot_spec_with_contact_scales(
       raise ValueError(f"FR3/Robotiq spec is missing arm actuator {name!r}.")
     actuator.gaintype = mujoco.mjtGain.mjGAIN_FIXED
     actuator.biastype = mujoco.mjtBias.mjBIAS_AFFINE
-    actuator.gainprm[0] = _ARM_KP
-    actuator.biasprm[1] = -_ARM_KP
-    actuator.biasprm[2] = -_ARM_KD
+    actuator.gainprm[0] = arm_kp
+    actuator.biasprm[1] = -arm_kp
+    actuator.biasprm[2] = -arm_kd
 
   for name in _FINGER_GEOMS:
     geom = spec.geom(name)

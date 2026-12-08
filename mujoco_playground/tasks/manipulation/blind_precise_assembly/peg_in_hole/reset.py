@@ -44,12 +44,24 @@ _PINCH_DISTANCE_BELOW_PEG_TOP = (
 def _body_mesh_z_bounds(
     model: mujoco.MjModel, data: mujoco.MjData, body_id: int
 ) -> tuple[float, float]:
-  """Returns mesh geometry z bounds in the body's local frame."""
+  """Returns mesh and box geometry z bounds in the body's local frame."""
   body_pos = data.xpos[body_id]
   body_rot = data.xmat[body_id].reshape(3, 3)
   body_z_values = []
   for geom_id in range(model.ngeom):
     if model.geom_bodyid[geom_id] != body_id:
+      continue
+    if model.geom_type[geom_id] == mujoco.mjtGeom.mjGEOM_BOX:
+      size = model.geom_size[geom_id]
+      corners = np.array([
+          [x * size[0], y * size[1], z * size[2]]
+          for x in (-1, 1)
+          for y in (-1, 1)
+          for z in (-1, 1)
+      ])
+      geom_rot = data.geom_xmat[geom_id].reshape(3, 3)
+      world_vertices = data.geom_xpos[geom_id] + corners @ geom_rot.T
+      body_z_values.extend(((world_vertices - body_pos) @ body_rot)[:, 2])
       continue
     if model.geom_type[geom_id] != mujoco.mjtGeom.mjGEOM_MESH:
       continue
@@ -62,7 +74,7 @@ def _body_mesh_z_bounds(
     body_vertices = (world_vertices - body_pos) @ body_rot
     body_z_values.extend(body_vertices[:, 2])
   if not body_z_values:
-    raise ValueError("Plate body has no mesh geometry to measure thickness")
+    raise ValueError("Body has no mesh or box geometry to measure thickness")
   return float(np.min(body_z_values)), float(np.max(body_z_values))
 
 

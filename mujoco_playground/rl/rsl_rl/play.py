@@ -25,14 +25,8 @@ import dm_env
 from gdm_robotics.interfaces import policy as gdmr_policy
 from gdm_robotics.interfaces import types as gdmr_types
 from mujoco_playground._src import xpu
-from mujoco_playground._src.rl import env_registry
-from mujoco_playground._src.rl.rsl_rl import checkpoint
-from mujoco_playground._src.rl.rsl_rl import vecenv_wrapper
-from mujoco_playground._src.rl.rsl_rl.viewer.plugins import policy as policy_plugin
 from reaf.simulation import torch as reaf_torch
 from reaf.simulation.torch import viewer
-from rsl_rl import runners as rls_rl_runners
-import tensordict
 import torch
 import warp as wp
 
@@ -97,6 +91,9 @@ class _RslRlPolicy(gdmr_policy.Policy[torch.Tensor]):
     return self._policy(*args, **kwargs)
 
   def step(self, timestep: dm_env.TimeStep, prev_state=()):
+    from mujoco_playground._src.rl.rsl_rl import vecenv_wrapper
+    import tensordict
+
     if hasattr(self._policy, "reset"):
       self._policy.reset(dones=timestep.first())
     obs = timestep.observation
@@ -123,6 +120,19 @@ class _RslRlPolicy(gdmr_policy.Policy[torch.Tensor]):
 
 def main(argv, device: str | int | None = None):
   del argv
+  env_overrides = (
+      json.loads(_ENV_OVERRIDES.value) if _ENV_OVERRIDES.value else {}
+  )
+  if _ENV.value == "FR3RobotiqGearMeshing":
+    _play_gear_initialization(env_overrides, device)
+    return
+
+  from mujoco_playground._src.rl import env_registry
+  from mujoco_playground._src.rl.rsl_rl import checkpoint
+  from mujoco_playground._src.rl.rsl_rl import vecenv_wrapper
+  from mujoco_playground._src.rl.rsl_rl.viewer.plugins import policy as policy_plugin
+  from rsl_rl import runners as rls_rl_runners
+
   device_str = xpu.resolve_device(_DEVICE.value if device is None else device)
   if _WP_KERNEL_CACHE_DIR.value:
     wp.config.kernel_cache_dir = _WP_KERNEL_CACHE_DIR.value
@@ -130,10 +140,6 @@ def main(argv, device: str | int | None = None):
   entry = env_registry.get(_ENV.value)
   agent_cfg = entry.runner_cfg
   agent_cfg.nworld = _NWORLD.value
-
-  env_overrides = (
-      json.loads(_ENV_OVERRIDES.value) if _ENV_OVERRIDES.value else {}
-  )
 
   env = entry.env_builder(
       nworld=_NWORLD.value,
@@ -190,6 +196,56 @@ def main(argv, device: str | int | None = None):
   )
 
   env.close()
+
+
+def _play_gear_initialization(
+    overrides: dict, device: str | int | None
+) -> None:
+  """View the single-world gear prototype without constructing an RL runner."""
+  from mujoco_playground.tasks.manipulation.blind_precise_assembly.gear_meshing import task
+  from reaf.simulation.torch import flat_scene
+
+  if not _ZERO_ACTIONS.value:
+    raise app.UsageError(
+        "FR3RobotiqGearMeshing currently requires --zero_actions."
+    )
+  if _RESUME_PATH.value:
+    raise app.UsageError(
+        "FR3RobotiqGearMeshing does not support checkpoints yet."
+    )
+  if _NWORLD.value != 1 or _ENV_ID.value != 0:
+    raise app.UsageError("FR3RobotiqGearMeshing supports only world 0.")
+  requested_device = _DEVICE.value if device is None else device
+  if requested_device not in (None, "cpu"):
+    raise app.UsageError(
+        "FR3RobotiqGearMeshing currently requires --device=cpu."
+    )
+  overrides = dict(overrides)
+  duration = overrides.pop("episode_length_secs", None)
+  if duration is not None and (
+      not isinstance(duration, (int, float)) or duration <= 0
+  ):
+    raise app.UsageError("episode_length_secs must be positive.")
+  seed = overrides.setdefault("seed", 2)
+  torch.manual_seed(seed)
+  cfg = task.fr3_robotiq_gear_meshing_env(**overrides)
+  if duration is not None:
+    cfg.episode_length_secs = duration
+  cfg.sim.impl = "cpp"
+  cfg.sim.xpu_device = "cpu"
+  env = flat_scene.build_env(cfg)
+  try:
+    viewer.launch(
+        env,
+        simulator=env.device_layer.sim,
+        policy=None,
+        gfx=_GFX.value,
+        http_port=_PORT.value,
+        private=True,
+        hot_reload=_HOT_RELOAD.value,
+    )
+  finally:
+    env.close()
 
 
 if __name__ == "__main__":

@@ -134,8 +134,8 @@ class PegInHolePpoCfg(rsl_config.RslRlPpoAlgorithmCfg):
   """PPO configuration with the actor's auxiliary contact loss."""
 
   class_name: str = (
-      "mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole.fr3_robotiq.models:"
-      "PegInHolePPO"
+      "mujoco_playground.tasks.manipulation.blind_precise_assembly.fr3_robotiq.models:"
+      "AssemblyPPO"
   )
   contact_loss_coef: float = 1.0
 
@@ -157,8 +157,8 @@ class PegInHoleRslRlOnPolicyRunnerCfg(rsl_config.RslRlOnPolicyRunnerCfg):
   actor: rsl_config.RslRlMLPModelCfg = dataclasses.field(
       default_factory=lambda: rsl_config.RslRlMLPModelCfg(
           class_name=(
-              "mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole.fr3_robotiq.models:"
-              "PegInHoleActor"
+              "mujoco_playground.tasks.manipulation.blind_precise_assembly.fr3_robotiq.models:"
+              "AssemblyActor"
           ),
           hidden_dims=(256, 256, 128),
           obs_normalization=False,
@@ -186,6 +186,32 @@ class PegInHoleRslRlOnPolicyRunnerCfg(rsl_config.RslRlOnPolicyRunnerCfg):
     self.algorithm.value_loss_coef = 1.0
     self.algorithm.use_clipped_value_loss = True
     self.algorithm.max_grad_norm = 1.0
+
+
+@dataclasses.dataclass
+class AssemblyActorCfg(rsl_config.RslRlMLPModelCfg):
+  """Shared assembly actor dimensions and action scale."""
+
+  contact_sites: int = 128
+  delta_scale: float = 0.04
+
+
+@dataclasses.dataclass
+class GearMeshingRslRlOnPolicyRunnerCfg(PegInHoleRslRlOnPolicyRunnerCfg):
+  """Gear task uses the shared actor with shaft and gear contact labels."""
+
+  nworld: int = 2
+  actor: AssemblyActorCfg = dataclasses.field(
+      default_factory=lambda: AssemblyActorCfg(
+          class_name=(
+              "mujoco_playground.tasks.manipulation.blind_precise_assembly.fr3_robotiq.models:"
+              "AssemblyActor"
+          ),
+          hidden_dims=(256, 256, 128),
+          obs_normalization=False,
+          distribution_cfg=rsl_config.RslRlDistributionCfg(init_std=0.5),
+      )
+  )
 
 
 @dataclasses.dataclass

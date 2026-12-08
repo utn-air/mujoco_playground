@@ -4,16 +4,17 @@ from collections.abc import Mapping
 import math
 import xml.etree.ElementTree as ET
 
-from gdm_robotics.interfaces import types as gdmr_types
 import mjfit
 import mujoco
 from mujoco_playground.robots.fr3_robotiq.sim import constant
+from mujoco_playground.tasks.manipulation.blind_precise_assembly.fr3_robotiq import task as peg_robot
+from mujoco_playground.tasks.manipulation.blind_precise_assembly.gear_meshing import mdp
 from mujoco_playground.tasks.manipulation.blind_precise_assembly.gear_meshing import process_mjcf
+from mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole import mdp as peg_mdp
 from mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole import reset as peg_reset
-from mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole.fr3_robotiq import task as peg_robot
 import numpy as np
-from reaf.core import commands_processor
 from reaf.simulation import torch as sim_device
+from reaf.simulation.torch import action_history
 from reaf.simulation.torch import flat_scene as config
 import torch
 
@@ -73,45 +74,22 @@ class GearResetter(peg_reset.PegInHoleResetter):
       sim.data.qvel[:, dof] = torch.where(env_mask, 0.0, sim.data.qvel[:, dof])
 
 
-class _MeasuredDeltaActions(commands_processor.CommandsProcessor):
-  """Add policy increments to measured arm positions each control step."""
-
-  def __init__(self, *, shared: _SharedSimulation):
-    self._shared = shared
-
-  @property
-  def name(self) -> str:
-    return 'measured_delta_actions'
-
-  def consumed_commands_spec(self) -> Mapping[str, gdmr_types.AnyArraySpec]:
-    return {
-        'actions': gdmr_types.UnboundedArraySpec(shape=(7,), dtype=np.float32)
-    }
-
-  def produced_commands_keys(self) -> set[str]:
-    return {'robot/ctrl'}
-
-  def process_commands(
-      self, consumed_commands: Mapping[str, torch.Tensor]
-  ) -> Mapping[str, torch.Tensor]:
-    sim = self._shared.sim
-    ids = [
-        int(sim.mj_model.joint(name).qposadr[0]) for name in constant.JOINTS[:7]
-    ]
-    targets = sim.data.qpos[:, ids] + 0.04 * consumed_commands['actions']
-    return {
-        'robot/ctrl': torch.cat(
-            (targets, torch.full_like(targets[:, :1], 255.0)), dim=-1
-        )
-    }
-
-  def reset(self, env_mask: torch.Tensor | None = None) -> None:
-    del env_mask
+def _gear_pose_relative_to_fixture(
+    features: Mapping[str, torch.Tensor],
+) -> torch.Tensor:
+  return peg_robot._peg_pose_relative_to_plate({
+      'peg_hole_geometry/plate_xmat': features['gear_geometry/fixture_rot'],
+      'peg_hole_geometry/peg_xmat': features['gear_geometry/gear_rot'],
+      'peg_hole_geometry/peg_pos': features['gear_geometry/gear_pos'],
+      'peg_hole_geometry/plate_pos': features['gear_geometry/fixture_pos'],
+  })
 
 
 def _gear_scene(params: dict) -> mujoco.MjSpec:
   """Adapt generated fixture to the shared peg grasp-reset interface."""
-  root = ET.fromstring(mjfit.gear_fixture(**params))
+  root = ET.fromstring(
+      process_mjcf.add_sites_to_xml(mjfit.gear_fixture(**params))
+  )
   wb = root.find('worldbody')
   fixture = wb.find("body[@name='gear_fixture']")
   gear = wb.find("body[@name='gear_b']")
@@ -124,10 +102,17 @@ def _gear_scene(params: dict) -> mujoco.MjSpec:
       element.set('pos', ' '.join(map(str, position)))
   gear_pos = np.fromstring(gear.get('pos'), sep=' ')
   gear_pos[:2] -= shaft_pos[:2]
+  # Keep the uninitialized free gear clear until the grasp reset places it.
+  gear_pos[2] += 0.1
   gear.set('pos', ' '.join(map(str, gear_pos)))
   fixture.set('name', 'plate')
   gear.set('name', 'peg')
-  gear.find("freejoint[@name='gear_b_free']").set('name', 'peg_joint')
+  free_joint = gear.find("freejoint[@name='gear_b_free']")
+  if free_joint is None:
+    free_joint = gear.find("joint[@name='gear_b_free']")
+  if free_joint is None:
+    raise ValueError('Generated gear has no gear_b_free joint.')
+  free_joint.set('name', 'peg_joint')
   for exclude in root.findall('./contact/exclude'):
     for key in ('body1', 'body2'):
       if exclude.get(key) == 'gear_fixture':
@@ -141,6 +126,8 @@ def _gear_scene(params: dict) -> mujoco.MjSpec:
       name='plate_edge_0_0',
       pos=f'0 0 {shaft_top - 0.005}',
       size='0.001',
+      group='5',
+      rgba='0 0 0 0',
   )
   radius = params['module'] * (params['teeth'][1] / 2 + 1)
   for i in range(64):
@@ -154,6 +141,8 @@ def _gear_scene(params: dict) -> mujoco.MjSpec:
             f' {-params["face_width"] / 2}'
         ),
         size='0.001',
+        group='5',
+        rgba='0 0 0 0',
     )
   spec = mujoco.MjSpec.from_string(ET.tostring(root, encoding='unicode'))
   plate = spec.body('plate')
@@ -163,19 +152,23 @@ def _gear_scene(params: dict) -> mujoco.MjSpec:
 
 
 def fr3_robotiq_gear_meshing_env(
-    *, nworld: int = 1, parameters: dict | None = None, seed: int = 0
+    *,
+    nworld: int = 1,
+    parameters: dict | None = None,
+    seed: int = 0,
+    episode_length_secs: float = 5.0,
 ) -> config.Environment:
-  """Build a single-world FR3 gear initialization environment."""
-  if nworld != 1:
-    raise ValueError(
-        'Gear meshing currently supports one world per environment.'
-    )
+  """Build batched FR3 gear environments sharing one generated fixture."""
+  if nworld < 1 or episode_length_secs <= 0:
+    raise ValueError('nworld and episode_length_secs must be positive.')
   rng = np.random.default_rng(seed)
   if parameters is None:
     parameters = process_mjcf.sample_mjfit_parameters(rng)
   parameters = dict(parameters)
   parameters['motor'] = False
   spec = _gear_scene(parameters)
+  # MuJoCo Warp supports Newton and CG, not the fixture generator PGS default.
+  spec.option.solver = mujoco.mjtSolver.mjSOL_NEWTON
   scales = {
       'finger_friction': float(
           np.exp(rng.uniform(*np.log(peg_robot._FINGER_FRICTION_RANGE)))
@@ -201,12 +194,12 @@ def fr3_robotiq_gear_meshing_env(
       sim=config.Sim(
           simulation_timestep=0.001,
           control_timestep=0.02,
-          nworld=1,
+          nworld=nworld,
           nconmax=4096,
           njmax=16384,
       ),
   )
-  cfg.episode_length_secs = 5.0
+  cfg.episode_length_secs = episode_length_secs
   cfg.device_layer.devices = {
       'robot_state': (
           config.Component(
@@ -227,27 +220,83 @@ def fr3_robotiq_gear_meshing_env(
       'ee_kinematics': config.Component(
           peg_robot._GripperKinematicsDevice, site_name=constant.EE_SITE
       ),
+      'gear_geometry': config.Component(
+          mdp.GearGeometryDevice, anchor_count=len(parameters['teeth']) - 1
+      ),
   }
   cfg.task_layer.command_processors = {
-      'action': config.Component(_MeasuredDeltaActions, shared=shared)
+      'arm_target': config.Component(peg_robot._ArmTargetProcessor)
   }
+  cfg.task_layer.command_feature_producers['action_history'] = config.Component(
+      action_history.ActionHistory,
+      key='actions',
+      history_length=0,
+      feature_shape=(len(constant.ARM_ACTUATORS),),
+  )
   cfg.resetters['gear'] = config.Component(
       GearResetter, face_width=parameters['face_width'], shared=shared
   )
+  anchor_count = len(parameters['teeth']) - 1
+  cfg.task_layer.feature_producers['gear_state'] = config.Component(
+      mdp.GearStateProducer,
+      anchor_count=anchor_count,
+      module=parameters['module'],
+      outlines=process_mjcf.tooth_outlines(spec, anchor_count),
+  )
+  cfg.task_layer.rewards = {
+      key: config.Reward(
+          peg_mdp.reward_from_feature,
+          feature_key=f'gear_state/{event}',
+          weight=1.0,
+      )
+      for key, event in (
+          ('catch', 'catch_event'),
+          ('mesh', 'mesh_event'),
+          ('success', 'success_event'),
+      )
+  }
+  cfg.task_layer.terminations['success'] = config.Term(mdp.terminate_on_success)
   cfg.observation_adapter = {
       'policy': config.ObsGroup(
           terms={
-              'joint_pos': (
-                  config.Obs(
-                      lambda f: f['robot_state/joint_pos'][:, :7]
-                  ).configure(output_shape=(7,))
+              'current': (
+                  config.Obs(peg_robot._actor_state).configure(
+                      output_shape=(33,)
+                  )
               ),
-              'joint_vel': (
-                  config.Obs(
-                      lambda f: f['robot_state/joint_vel'][:, :7]
-                  ).configure(output_shape=(7,))
+              'temporal': (
+                  config.Obs(peg_robot._actor_state).configure(
+                      output_shape=(33,),
+                      history_length=peg_robot._ACTOR_HISTORY_FRAMES - 1,
+                  )
               ),
           }
-      )
+      ),
+      'critic': config.ObsGroup(
+          terms={
+              'shaft_contact_labels': (
+                  config.Obs(
+                      peg_mdp.contact_loss_labels,
+                      site_labels_key='gear_state/shaft_labels',
+                  ).configure(output_shape=(64, 3))
+              ),
+              'gear_contact_labels': (
+                  config.Obs(
+                      peg_mdp.contact_loss_labels,
+                      site_labels_key='gear_state/free_labels',
+                  ).configure(output_shape=(64, 3))
+              ),
+              'gear_pose_relative': (
+                  config.Obs(_gear_pose_relative_to_fixture).configure(
+                      output_shape=(6,)
+                  )
+              ),
+              'actor_state': (
+                  config.Obs(peg_robot._actor_state).configure(
+                      output_shape=(33,)
+                  )
+              ),
+          }
+      ),
   }
   return cfg

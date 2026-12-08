@@ -293,7 +293,9 @@ def _base_peg_in_hole_env(
     else:
       world_paths = None
   else:
-    peg_xml_dir = Path(__file__).resolve().parents[1] / "peg_xmls"
+    peg_xml_dir = (
+        Path(__file__).resolve().parents[1] / "peg_in_hole" / "peg_xmls"
+    )
     if xml_path is None:
       xml_path = str(peg_xml_dir / "peg_with_sites.xml")
     else:

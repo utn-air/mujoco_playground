@@ -1,4 +1,4 @@
-"""Peg-in-hole actor architecture and PPO contact auxiliary loss."""
+"""Shared assembly actor architecture and PPO contact auxiliary loss."""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ def _mlp(
   return nn.Sequential(*layers)
 
 
-class PegInHoleActor(MLPModel):
+class AssemblyActor(MLPModel):
   """TCN actor with a weighted contact-state auxiliary decoder."""
 
   def __init__(
@@ -55,9 +55,11 @@ class PegInHoleActor(MLPModel):
       activation: str = "elu",
       obs_normalization: bool = False,
       distribution_cfg: dict | None = None,
+      contact_sites: int = _CONTACT_SITES,
+      delta_scale: float = _DELTA_SCALE,
   ):
     if output_dim != 7:
-      raise ValueError(f"PegInHoleActor needs 7 actions, got {output_dim}.")
+      raise ValueError(f"AssemblyActor needs 7 actions, got {output_dim}.")
     super().__init__(
         obs,
         obs_groups,
@@ -69,8 +71,11 @@ class PegInHoleActor(MLPModel):
         distribution_cfg,
     )
     if self.distribution is None:
-      raise ValueError("PegInHoleActor requires a stochastic distribution.")
+      raise ValueError("AssemblyActor requires a stochastic distribution.")
 
+    if contact_sites <= 0 or delta_scale <= 0:
+      raise ValueError("contact_sites and delta_scale must be positive.")
+    self.contact_sites = contact_sites
     self.temporal_encoder = nn.Sequential(
         nn.Conv1d(_ACTOR_STATE_DIM, 64, kernel_size=3, padding=1),
         nn.ELU(),
@@ -92,10 +97,10 @@ class PegInHoleActor(MLPModel):
         nn.ELU(),
         nn.Linear(128, 128),
         nn.ELU(),
-        nn.Linear(128, _CONTACT_SITES * _CONTACT_CLASSES),
+        nn.Linear(128, self.contact_sites * _CONTACT_CLASSES),
     )
     self.register_buffer(
-        "_delta_scale", torch.tensor(_DELTA_SCALE, dtype=torch.float32)
+        "_delta_scale", torch.tensor(delta_scale, dtype=torch.float32)
     )
     self._current_q: torch.Tensor | None = None
 
@@ -122,7 +127,7 @@ class PegInHoleActor(MLPModel):
   def contact_logits(self, obs: TensorDict) -> torch.Tensor:
     temporal_latent = self.encode_history(obs)
     return self.contact_decoder(temporal_latent).reshape(
-        -1, _CONTACT_SITES, _CONTACT_CLASSES
+        -1, self.contact_sites, _CONTACT_CLASSES
     )
 
   def forward(
@@ -154,13 +159,13 @@ class PegInHoleActor(MLPModel):
     return self.distribution.log_prob(delta)
 
 
-class PegInHolePPO(PPO):
+class AssemblyPPO(PPO):
   """PPO with weighted cross-entropy for the actor contact decoder."""
 
   def __init__(self, *args, contact_loss_coef: float = 1.0, **kwargs):
     super().__init__(*args, **kwargs)
-    if not isinstance(self._raw_actor, PegInHoleActor):
-      raise TypeError("PegInHolePPO requires a PegInHoleActor.")
+    if not isinstance(self._raw_actor, AssemblyActor):
+      raise TypeError("AssemblyPPO requires an AssemblyActor.")
     self.contact_loss_coef = float(contact_loss_coef)
     self.contact_class_weights = torch.tensor(
         (0.25, 3.0, 2.0), dtype=torch.float32, device=self.device
@@ -173,7 +178,7 @@ class PegInHolePPO(PPO):
   def update(self) -> dict[str, float]:
     if self.rnd is not None or self.symmetry is not None:
       raise NotImplementedError(
-          "PegInHolePPO currently supports PPO without RND or symmetry."
+          "AssemblyPPO currently supports PPO without RND or symmetry."
       )
     mean_value_loss = 0.0
     mean_surrogate_loss = 0.0
@@ -240,9 +245,14 @@ class PegInHolePPO(PPO):
         value_loss = (batch.returns - values).pow(2).mean()
 
       critic_obs = batch.observations["critic"]
+      contact_sites = self._raw_actor.contact_sites
+      if critic_obs.shape[-1] < contact_sites * _CONTACT_CLASSES:
+        raise ValueError(
+            "Critic observation does not contain all contact labels."
+        )
       labels = (
-          critic_obs[:, : _CONTACT_SITES * _CONTACT_CLASSES]
-          .reshape(-1, _CONTACT_SITES, _CONTACT_CLASSES)
+          critic_obs[:, : contact_sites * _CONTACT_CLASSES]
+          .reshape(-1, contact_sites, _CONTACT_CLASSES)
           .argmax(dim=-1)
       )
       contact_logits = self._raw_actor.contact_logits(batch.observations)
@@ -284,3 +294,8 @@ class PegInHolePPO(PPO):
         "contact": mean_contact_loss / updates,
         **{key: value / updates for key, value in additional_metrics.items()},
     }
+
+
+# Preserve imports used by older peg policies and checkpoints.
+PegInHoleActor = AssemblyActor
+PegInHolePPO = AssemblyPPO

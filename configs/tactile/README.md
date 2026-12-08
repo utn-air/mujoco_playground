@@ -30,7 +30,7 @@ Inspect a reset and two zero-action steps from the Playground repository:
 
 ```bash
 uv run --locked --extra rl --group dev python -m \
-  mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole.fr3_robotiq.inspect_native_tactile \
+  mujoco_playground.tasks.manipulation.blind_precise_assembly.fr3_robotiq.inspect_native_tactile \
   --nworld=2 --steps=2 --show_values
 ```
 

@@ -25,7 +25,8 @@ from mujoco_playground._src import xpu
 from mujoco_playground._src.rl.rsl_rl import env_rl_config
 from mujoco_playground.tasks.dm_control_suite import cartpole
 from mujoco_playground.tasks.dm_control_suite import cartpole_vision
-from mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole.fr3_robotiq import task as fr3_robotiq_peg_in_hole
+from mujoco_playground.tasks.manipulation.blind_precise_assembly.fr3_robotiq import task as fr3_robotiq_peg_in_hole
+from mujoco_playground.tasks.manipulation.blind_precise_assembly.gear_meshing import task as fr3_robotiq_gear_meshing
 from mujoco_playground.tasks.manipulation.pick_cube.fr3_robotiq import task as fr3_robotiq_pick_cube
 from mujoco_playground.tasks.manipulation.pick_cube.so101 import task as so101_pick_cube
 from mujoco_playground.tasks.manipulation.pick_cube.trossen_wxai import task as trossen_pick_cube
@@ -111,6 +112,11 @@ register(
     "FR3RobotiqPegInHole",
     env_rl_config.PegInHoleRslRlOnPolicyRunnerCfg(),
     env_cfg_fn=fr3_robotiq_peg_in_hole.fr3_robotiq_peg_in_hole_env,
+)
+register(
+    "FR3RobotiqGearMeshing",
+    env_rl_config.GearMeshingRslRlOnPolicyRunnerCfg(),
+    env_cfg_fn=fr3_robotiq_gear_meshing.fr3_robotiq_gear_meshing_env,
 )
 register(
     "FR3RobotiqPegInHoleTactile",

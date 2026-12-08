@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole.fr3_robotiq import task
+from mujoco_playground.tasks.manipulation.blind_precise_assembly.fr3_robotiq import task
 import pytest
 import torch
 

@@ -16,9 +16,25 @@ def test_reset_and_half_second_hold():
   cfg.sim.xpu_device = "cpu"
   env = flat_scene.build_env(cfg)
   try:
-    env.reset()
+    initial_timestep = env.reset()
+    critic_labels = initial_timestep.observation["critic"][:, :384].reshape(
+        1, -1, 3
+    )
+    torch.testing.assert_close(
+        critic_labels.sum(dim=-1), torch.ones_like(critic_labels[..., 0])
+    )
+    assert initial_timestep.observation["policy"].shape == (1, 1023)
+    assert initial_timestep.observation["critic"].shape == (1, 423)
+    assert critic_labels.shape == (1, 128, 3)
+    assert (critic_labels[:, :64, 0] == 1).all()
     sim = env.device_layer.sim
     model, data = sim.mj_model, sim.mj_data
+    assert model.site("gear_b_tooth_tip_00").bodyid[0] == model.body("peg").id
+    assert model.site("peg_0").group[0] == 5
+    assert (
+        model.site("shaft_rim_00").bodyid[0]
+        == model.body("gear_b_shaft_body").id
+    )
     initial_pos = data.body("peg").xpos.copy()
     plate_id = model.body("plate").id
     plate_rot = data.body(plate_id).xmat.reshape(3, 3)
@@ -34,15 +50,10 @@ def test_reset_and_half_second_hold():
       actuator = model.actuator(f"robot/{name}")
       assert actuator.gainprm[0] == pytest.approx(40)
       assert actuator.biasprm[2] == pytest.approx(-20)
-    processor = task._MeasuredDeltaActions(
-        shared=env._environment_reset._resetters[0]._shared
-    )
+    processor = task.peg_robot._ArmTargetProcessor()
     actions = torch.full((1, 7), 0.5)
-    measured = sim.data.qpos[
-        :, [int(model.joint(name).qposadr[0]) for name in constant.JOINTS[:7]]
-    ].clone()
     command = processor.process_commands({"actions": actions})["robot/ctrl"]
-    torch.testing.assert_close(command[:, :7], measured + 0.02)
+    torch.testing.assert_close(command[:, :7], actions)
     # In a closed grasp, slight pad/boss overlap is expected; deep contact
     # anywhere or a contact between a pad and the gear disc indicates clipping.
     for contact in data.contact[: data.ncon]:
@@ -54,7 +65,10 @@ def test_reset_and_half_second_hold():
           and contact.dist < -0.0005
       )
     for _ in range(25):
-      env.step({"actions": torch.zeros((1, 7))})
+      qpos = sim.data.qpos[
+          :, [int(model.joint(name).qposadr[0]) for name in constant.JOINTS[:7]]
+      ].clone()
+      env.step({"actions": qpos})
       assert np.isfinite(data.qpos).all()
       assert np.max(np.abs(data.qvel)) < 10
     assert np.linalg.norm(data.body("peg").xpos - initial_pos) < 0.01
@@ -63,6 +77,6 @@ def test_reset_and_half_second_hold():
     env.close()
 
 
-def test_one_world_limit():
-  with pytest.raises(ValueError, match="one world"):
-    task.fr3_robotiq_gear_meshing_env(nworld=2)
+def test_invalid_world_count():
+  with pytest.raises(ValueError, match="nworld"):
+    task.fr3_robotiq_gear_meshing_env(nworld=0)

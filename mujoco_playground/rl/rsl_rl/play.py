@@ -123,10 +123,6 @@ def main(argv, device: str | int | None = None):
   env_overrides = (
       json.loads(_ENV_OVERRIDES.value) if _ENV_OVERRIDES.value else {}
   )
-  if _ENV.value == "FR3RobotiqGearMeshing":
-    _play_gear_initialization(env_overrides, device)
-    return
-
   from mujoco_playground._src.rl import env_registry
   from mujoco_playground._src.rl.rsl_rl import checkpoint
   from mujoco_playground._src.rl.rsl_rl import vecenv_wrapper
@@ -196,56 +192,6 @@ def main(argv, device: str | int | None = None):
   )
 
   env.close()
-
-
-def _play_gear_initialization(
-    overrides: dict, device: str | int | None
-) -> None:
-  """View the single-world gear prototype without constructing an RL runner."""
-  from mujoco_playground.tasks.manipulation.blind_precise_assembly.gear_meshing import task
-  from reaf.simulation.torch import flat_scene
-
-  if not _ZERO_ACTIONS.value:
-    raise app.UsageError(
-        "FR3RobotiqGearMeshing currently requires --zero_actions."
-    )
-  if _RESUME_PATH.value:
-    raise app.UsageError(
-        "FR3RobotiqGearMeshing does not support checkpoints yet."
-    )
-  if _NWORLD.value != 1 or _ENV_ID.value != 0:
-    raise app.UsageError("FR3RobotiqGearMeshing supports only world 0.")
-  requested_device = _DEVICE.value if device is None else device
-  if requested_device not in (None, "cpu"):
-    raise app.UsageError(
-        "FR3RobotiqGearMeshing currently requires --device=cpu."
-    )
-  overrides = dict(overrides)
-  duration = overrides.pop("episode_length_secs", None)
-  if duration is not None and (
-      not isinstance(duration, (int, float)) or duration <= 0
-  ):
-    raise app.UsageError("episode_length_secs must be positive.")
-  seed = overrides.setdefault("seed", 2)
-  torch.manual_seed(seed)
-  cfg = task.fr3_robotiq_gear_meshing_env(**overrides)
-  if duration is not None:
-    cfg.episode_length_secs = duration
-  cfg.sim.impl = "cpp"
-  cfg.sim.xpu_device = "cpu"
-  env = flat_scene.build_env(cfg)
-  try:
-    viewer.launch(
-        env,
-        simulator=env.device_layer.sim,
-        policy=None,
-        gfx=_GFX.value,
-        http_port=_PORT.value,
-        private=True,
-        hot_reload=_HOT_RELOAD.value,
-    )
-  finally:
-    env.close()
 
 
 if __name__ == "__main__":

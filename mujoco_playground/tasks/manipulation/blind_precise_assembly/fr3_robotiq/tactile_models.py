@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextlib
 
-from mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole.fr3_robotiq import models
+from mujoco_playground.tasks.manipulation.blind_precise_assembly.fr3_robotiq import models
 import torch
 import torch.nn as nn
 import torch.nn.functional as F

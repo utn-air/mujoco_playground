@@ -1,7 +1,7 @@
 """Tests peg-in-hole reward conditions."""
 
+from mujoco_playground.tasks.manipulation.blind_precise_assembly.fr3_robotiq import task
 from mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole import mdp
-from mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole.fr3_robotiq import task
 import torch
 
 

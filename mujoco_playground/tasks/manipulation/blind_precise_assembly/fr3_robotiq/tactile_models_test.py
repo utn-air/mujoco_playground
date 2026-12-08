@@ -3,7 +3,7 @@
 import copy
 from unittest import mock
 
-from mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole.fr3_robotiq import tactile_models
+from mujoco_playground.tasks.manipulation.blind_precise_assembly.fr3_robotiq import tactile_models
 import pytest
 from tensordict import TensorDict
 import torch

@@ -3,8 +3,8 @@
 import mujoco
 from mujoco_playground._src.rl import env_registry
 from mujoco_playground._src.rl.rsl_rl import vecenv_wrapper
+from mujoco_playground.tasks.manipulation.blind_precise_assembly.fr3_robotiq import task
 from mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole import reset
-from mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole.fr3_robotiq import task
 import numpy as np
 import pytest
 from reaf.simulation.torch import flat_scene

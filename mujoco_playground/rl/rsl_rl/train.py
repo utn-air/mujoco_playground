@@ -428,7 +428,7 @@ def main(argv, device: str | int | None = None):
 
   runner_config = dataclasses.asdict(agent_cfg)
   if tactile_config is not None and tactile_config["mode"] != "blind":
-    module = "mujoco_playground.tasks.manipulation.blind_precise_assembly.peg_in_hole.fr3_robotiq.tactile_models:"
+    module = "mujoco_playground.tasks.manipulation.blind_precise_assembly.fr3_robotiq.tactile_models:"
     runner_config["actor"].update(
         class_name=module + "TactileActor",
         tactile_mode=tactile_config["mode"],

@@ -195,8 +195,9 @@ def fr3_robotiq_gear_meshing_env(
           simulation_timestep=0.001,
           control_timestep=0.02,
           nworld=nworld,
+          nccdmax=512,
           nconmax=4096,
-          njmax=16384,
+          njmax=8192,
       ),
   )
   cfg.episode_length_secs = episode_length_secs

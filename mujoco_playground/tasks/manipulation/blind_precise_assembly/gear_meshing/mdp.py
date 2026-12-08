@@ -241,14 +241,10 @@ class GearStateProducer(feature_producer.FeatureProducer):
       )
       xy = local[..., :2]
       ring = outline.unsqueeze(0).expand(xy.shape[0], -1, -1)
-      _, inside = _classify_sites_and_opening(local, (ring,), 0.0, _FREE_HEIGHT)
-      edge = torch.roll(ring, -1, dims=1) - ring
-      relative = xy[:, :, None, :] - ring[:, None, :, :]
-      t = (relative * edge[:, None]).sum(-1) / edge.square().sum(-1)[
-          :, None
-      ].clamp_min(1e-20)
-      nearest = relative - t.clamp(0, 1)[..., None] * edge[:, None]
-      boundary_distance = torch.linalg.vector_norm(nearest, dim=-1).amin(-1)
+      _, inside, distance_sq = _classify_sites_and_opening(
+          local, (ring,), 0.0, _FREE_HEIGHT, return_rim_distance_sq=True
+      )
+      boundary_distance = torch.sqrt(distance_sq)
       radius = torch.linalg.vector_norm(xy, dim=-1)
       ring_radius = torch.linalg.vector_norm(outline, dim=-1)
       annulus = (radius >= ring_radius.min() - 0.0001) & (

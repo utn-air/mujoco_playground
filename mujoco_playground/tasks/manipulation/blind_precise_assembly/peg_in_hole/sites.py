@@ -88,8 +88,13 @@ def _classify_sites_and_opening(
     plate_edge_rings: tuple[torch.Tensor, ...],
     plate_top_z: float | torch.Tensor,
     free_height: float,
-) -> tuple[torch.Tensor, torch.Tensor]:
-  """Returns site labels and the shared XY opening mask."""
+    *,
+    return_rim_distance_sq: bool = False,
+) -> (
+    tuple[torch.Tensor, torch.Tensor]
+    | tuple[torch.Tensor, torch.Tensor, torch.Tensor]
+):
+  """Return labels, opening mask and optionally squared XY rim distance."""
   xy = peg_sites_plate[..., :2]
   inside_opening = torch.zeros(
       xy.shape[:-1], dtype=torch.bool, device=xy.device
@@ -132,4 +137,7 @@ def _classify_sites_and_opening(
       & (z >= plate_top_z)
       & (rim_distance_sq + (z - plate_top_z).square() > free_height**2)
   )
-  return torch.where(inside, 1.0, torch.where(free, -1.0, 0.0)), inside_opening
+  labels = torch.where(inside, 1.0, torch.where(free, -1.0, 0.0))
+  if return_rim_distance_sq:
+    return labels, inside_opening, rim_distance_sq
+  return labels, inside_opening

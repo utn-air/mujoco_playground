@@ -276,3 +276,21 @@ def test_aligned_shaft_is_captured_only_above_gear_bottom():
   labels = producer.produce_features(features)
   assert (labels['test/shaft_labels'] == 1).all()
   assert labels['test/catch_event'][0] == 1
+
+
+def test_mesh_contact_penetration_tolerance():
+  producer = _producer(name='test', anchor_count=1, module=0.003)
+  features = _features(1, 1)
+  free = features['gear_geometry/free_sites']
+  anchor = features['gear_geometry/anchor_sites']
+  free[:] = torch.tensor([0.1, 0, 0.009])
+  anchor[:] = torch.tensor([0.1, 0, 0.01])
+  # Both points are inside the other outline. The first is only 0.05 mm
+  # inside its tip boundary; the second is 0.2 mm inside.
+  for i, y in enumerate((0.02095, 0.0208)):
+    free[0, i] = torch.tensor([0, y, 0.009])
+    anchor[0, 0, i] = torch.tensor([0, y, 0.01])
+  producer.on_step(features)
+  labels = producer.produce_features(features)
+  assert labels['test/free_labels'][0, :2].tolist() == [1, -1]
+  assert labels['test/anchor_labels'][0, 0, :2].tolist() == [1, -1]

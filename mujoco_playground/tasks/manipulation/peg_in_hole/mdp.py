@@ -22,6 +22,7 @@ import mujoco
 import numpy as np
 from reaf.simulation.torch import Device
 from reaf.simulation.torch import termination_checker
+from reaf.simulation.torch._src.common import math as reaf_math
 from reaf.simulation.torch._src.core import feature_producer
 from reaf.simulation.torch._src.core import simulator as simulator_module
 import torch
@@ -263,11 +264,11 @@ class PegHoleGeometryDevice(Device):
         f"{self._name}/peg_sites": data.site_xpos[:, self._peg_site_ids],
         f"{self._name}/plate_pos": data.xpos[:, self._plate_body_id],
         f"{self._name}/plate_xmat": (
-            data.xmat[:, self._plate_body_id].reshape(-1, 9)
+            reaf_math.quat_to_matrix(data.xquat[:, self._plate_body_id]).reshape(-1, 9)
         ),
         f"{self._name}/peg_pos": data.xpos[:, self._peg_body_id],
         f"{self._name}/peg_xmat": (
-            data.xmat[:, self._peg_body_id].reshape(-1, 9)
+            reaf_math.quat_to_matrix(data.xquat[:, self._peg_body_id]).reshape(-1, 9)
         ),
     }
 

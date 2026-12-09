@@ -133,5 +133,5 @@ class SiteDevice(device.Device):
 
     return {
         f"{self._name}/xpos": data.site_xpos[:, self._site_id],
-        f"{self._name}/xmat": data.site_xmat[:, self._site_id].reshape(-1, 9),
+        f"{self._name}/xmat": reaf_math.quat_to_matrix(data.site_xquat[:, self._site_id]).reshape(-1, 9),
     }

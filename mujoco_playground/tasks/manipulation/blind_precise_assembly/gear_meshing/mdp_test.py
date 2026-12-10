@@ -72,6 +72,24 @@ def test_shaft_states_and_one_hot():
   assert encoded[:, 0].tolist() == [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 0, 0]]
 
 
+def test_catch_requires_31_shaft_sites_inside():
+  producer = _producer(name='test', anchor_count=1, module=0.003)
+  f = _features()
+  f['gear_geometry/bore_sites'][..., 2] = 0.011
+  f['gear_geometry/shaft_sites'][..., 2] = 0.012
+  f['gear_geometry/shaft_sites'][0, :31, 2] = 0.01
+  producer.on_step(f)
+  out = producer.produce_features(f)
+  assert (out['test/shaft_labels'] == 1).sum() == 31
+  assert out['test/catch_event'][0] == 1
+  producer.reset()
+  f['gear_geometry/shaft_sites'][0, 30, 2] = 0.012
+  producer.on_step(f)
+  out = producer.produce_features(f)
+  assert (out['test/shaft_labels'] == 1).sum() == 30
+  assert out['test/catch_event'][0] == 0
+
+
 def test_mesh_requires_nearby_sites_and_all_anchors_for_event():
   producer = _producer(name='test', anchor_count=2, module=0.003)
   f = _features()

@@ -12,6 +12,7 @@ from reaf.simulation.torch._src.core import simulator as simulator_module
 import torch
 
 _SITE_COUNT = 64
+_CATCH_SITE_COUNT = 31
 _FREE_HEIGHT = 0.001
 
 
@@ -284,7 +285,7 @@ class GearStateProducer(feature_producer.FeatureProducer):
     free_labels = labels(free_delta, free_annulus, free_mesh).amax(dim=1)
     anchor_labels = labels(anchor_delta, anchor_annulus, anchor_mesh)
     all_mesh = (anchor_labels == 1).any(dim=-1).all(dim=-1)
-    catch = inside.any(dim=-1)
+    catch = inside.sum(dim=-1) >= _CATCH_SITE_COUNT
     shaft_base = torch.einsum(
         'bij,bj->bi', fixture_rot, g('shaft_base') - fixture_pos
     )

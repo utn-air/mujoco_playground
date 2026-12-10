@@ -156,7 +156,7 @@ def fr3_robotiq_gear_meshing_env(
     nworld: int = 1,
     parameters: dict | None = None,
     seed: int = 0,
-    episode_length_secs: float = 5.0,
+    episode_length_secs: float = 10.0,
 ) -> config.Environment:
   """Build batched FR3 gear environments sharing one generated fixture."""
   if nworld < 1 or episode_length_secs <= 0:
